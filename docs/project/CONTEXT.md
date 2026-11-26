@@ -14,7 +14,7 @@
 4. 大实战 — **568**；不做 641  
 5. 面试 — **303**；可选 132；490 后置；480 现阶段不做  
 
-**当前小课：Prompt · G1.2 原则二·给时间思考 + 幻觉 ★★★★★**（插课；资料 `docs/origin/prompt-engineering-for-developers/`；续课 G2 / G3 见 origin）。下一小点：G1.3 迭代优化 Prompt。
+**当前小课：Prompt · G2.4 思维链 CoT ★★★★**（插课）。下一小点：G2.5 链式提示。
 **主线暂停提醒：** Java 主线仍为 568 · E4；本插课学完可回主线。
 **笔记结构：** 同一类语句一个 `###`（DCL / DDL / DML），细节用 `####`；不拆成「DDL · CREATE」「DML · SELECT」多个碎节。
 
@@ -109,5 +109,15 @@
 | 2026-11-24 | 474 阅读点赞 | MapperCust 自增 SQL；vote + Redis(IP+docId) 防重复；ebook 汇总/定时后置 |
 | 2026-11-25 | Prompt 插课 | origin 加入 `prompt-engineering-for-developers`；笔记 `prompt工程.md`；当前 G1.1；不替代 660→303 主线 |
 | 2026-11-25 | Building Systems 资料 | origin 加入 `building-systems-with-the-chatgpt-api`；排在 G1 之后作 G2；当前仍 G1.1 |
+| 2026-11-26 | G2.4 | CoT + 内心独白；下一 G2.5 链式 |
+| 2026-11-26 | G2.3 | Moderation + 防注入；下一 G2.4 思维链 |
+| 2026-11-26 | G2.2 | 意图分类 JSON 路由；下一 G2.3 审查 |
+| 2026-11-26 | G2.1 | G1 加快收束并开 G2；Token/Chat 格式；下一 G2.2 分类 |
+| 2026-11-26 | G1.8 | Chatbot messages/system/上下文/OrderBot+JSON；下一 G1.9 收束 |
+| 2026-11-26 | G1.7 | 文本扩展 + temperature；笔记已更；下一 G1.8 Chatbot |
+| 2026-11-26 | G1.6 | 文本转换；笔记已更；下一 G1.7 扩展 |
+| 2026-11-25 | G1.5 | 文本推断；笔记已更；下一 G1.6 转换 |
+| 2026-11-25 | G1.4 | 文本总结；笔记已更；下一 G1.5 推断 |
+| 2026-11-25 | G1.3 | 迭代优化 Prompt；笔记已更；下一 G1.4 总结 |
 | 2026-11-25 | G1.2 | 原则二 + 幻觉；笔记已更；下一 G1.3 迭代优化 |
 | 2026-11-25 | Agentic AI 资料 | origin 加入 Datawhale `agentic-ai`；插课 G3；G2 换 Datawhale llm-cookbook 必修二 |

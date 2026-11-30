@@ -14,7 +14,7 @@
 4. 大实战 — **568**；不做 641  
 5. 面试 — **303**；可选 132；490 后置；480 现阶段不做  
 
-**当前小课：Prompt · G2.4 思维链 CoT ★★★★**（插课）。下一小点：G2.5 链式提示。
+**当前小课：Prompt · G3.3 工具使用 Tool use ★★★★★**（插课）。下一小点：G3.4 Evals / 错误分析。
 **主线暂停提醒：** Java 主线仍为 568 · E4；本插课学完可回主线。
 **笔记结构：** 同一类语句一个 `###`（DCL / DDL / DML），细节用 `####`；不拆成「DDL · CREATE」「DML · SELECT」多个碎节。
 
@@ -109,6 +109,10 @@
 | 2026-11-24 | 474 阅读点赞 | MapperCust 自增 SQL；vote + Redis(IP+docId) 防重复；ebook 汇总/定时后置 |
 | 2026-11-25 | Prompt 插课 | origin 加入 `prompt-engineering-for-developers`；笔记 `prompt工程.md`；当前 G1.1；不替代 660→303 主线 |
 | 2026-11-25 | Building Systems 资料 | origin 加入 `building-systems-with-the-chatgpt-api`；排在 G1 之后作 G2；当前仍 G1.1 |
+| 2026-11-27 | G3.3 | Tool use / 代码执行 / MCP；下一 G3.4 evals |
+| 2026-11-27 | G3.2 | Reflection：V1→批评→V2 + 外部反馈；下一 G3.3 工具 |
+| 2026-11-27 | G3.1 | 开 Agentic：多步工作流/自主性/evals/四大模式；下一 G3.2 反思 |
+| 2026-11-27 | G1-G2 收束 | 加快学完 G2.5～G2.8；笔记总复习；可开 G3 或回 568 |
 | 2026-11-26 | G2.4 | CoT + 内心独白；下一 G2.5 链式 |
 | 2026-11-26 | G2.3 | Moderation + 防注入；下一 G2.4 思维链 |
 | 2026-11-26 | G2.2 | 意图分类 JSON 路由；下一 G2.3 审查 |

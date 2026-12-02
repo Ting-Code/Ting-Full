@@ -26,3 +26,6 @@ ting-web/**/node_modules/
 ting-web/**/dist/
 ting-web/.pnpm-store/
 *.tsbuildinfo
+
+# local object storage
+data/storage/

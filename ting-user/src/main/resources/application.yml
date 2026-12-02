@@ -38,3 +38,7 @@ springdoc:
 logging:
   level:
     com.ting: debug
+
+ting:
+  storage:
+    local-root: ./data/storage

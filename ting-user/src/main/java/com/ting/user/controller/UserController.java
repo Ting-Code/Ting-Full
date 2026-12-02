@@ -3,6 +3,7 @@ package com.ting.user.controller;
 import com.ting.common.constant.AuthConstants;
 import com.ting.common.result.R;
 import com.ting.user.dto.LoginRequest;
+import com.ting.user.dto.RegisterRequest;
 import com.ting.user.dto.LoginResponse;
 import com.ting.user.dto.UserProfile;
 import com.ting.user.entity.SysUser;
@@ -39,6 +40,12 @@ public class UserController {
         return R.ok(userService.login(request));
     }
 
+    /** 注册并直接签发 Token（对照代驾司机注册：三表同库本地事务） */
+    @PostMapping("/register")
+    public R<LoginResponse> register(@Valid @RequestBody RegisterRequest request) {
+        return R.ok(userService.register(request));
+    }
+
     /**
      * 按昵称模糊查询。注意：必须写在 /{id} 前面，否则 "search" 会被当成 id。
      */
@@ -68,3 +75,4 @@ public class UserController {
         return R.ok(userService.profile(userService.resolveUserIdByToken(token)));
     }
 }
+

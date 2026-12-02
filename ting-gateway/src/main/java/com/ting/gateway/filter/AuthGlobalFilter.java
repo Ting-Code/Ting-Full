@@ -38,6 +38,7 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
 
     private static final List<String> WHITE_LIST = List.of(
             "/api/user/login",
+            "/api/user/register",
             "/api/user/ping"
     );
 
@@ -161,3 +162,4 @@ public class AuthGlobalFilter implements GlobalFilter, Ordered {
         return -100;
     }
 }
+

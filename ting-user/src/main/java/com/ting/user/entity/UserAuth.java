@@ -34,6 +34,9 @@ public class UserAuth {
     private String licenseHolding;
     /** 1已提交待审 2通过 3驳回 */
     private Integer status;
+    /** 1已建档人脸 */
+    private Integer faceEnrolled;
+    private LocalDateTime faceEnrolledAt;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

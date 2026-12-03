@@ -3,6 +3,7 @@ package com.ting.user.controller;
 import com.ting.common.constant.AuthConstants;
 import com.ting.common.exception.BizException;
 import com.ting.common.result.R;
+import com.ting.user.dto.EnrollFaceRequest;
 import com.ting.user.dto.SubmitAuthRequest;
 import com.ting.user.entity.UserAuth;
 import com.ting.user.service.AuthService;
@@ -18,7 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 实名认证：userId 优先网关 X-User-Id（对照 BFF 从 Token 解析 driverId）。
+ * 实名认证 / 人脸建档：userId 优先网关 X-User-Id（对照 BFF 从 Token 解析 driverId）。
  */
 @RestController
 @RequestMapping("/user/auth")
@@ -34,6 +35,15 @@ public class AuthController {
             @RequestHeader(value = AuthConstants.USER_ID_HEADER, required = false) Long userId,
             @RequestHeader(value = AuthConstants.TOKEN_HEADER, required = false) String token) {
         return R.ok(authService.submit(resolveUserId(userId, token), request));
+    }
+
+    /** 对照 createDriverFaceModel：提交面部 Base64 建档 */
+    @PostMapping("/face")
+    public R<UserAuth> enrollFace(
+            @Valid @RequestBody EnrollFaceRequest request,
+            @RequestHeader(value = AuthConstants.USER_ID_HEADER, required = false) Long userId,
+            @RequestHeader(value = AuthConstants.TOKEN_HEADER, required = false) String token) {
+        return R.ok(authService.enrollFace(resolveUserId(userId, token), request));
     }
 
     @GetMapping("/me")

@@ -8,11 +8,15 @@ import com.ting.user.dto.LoginRequest;
 import com.ting.user.dto.LoginResponse;
 import com.ting.user.dto.RegisterRequest;
 import com.ting.user.dto.UserProfile;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ting.user.dto.UserSummary;
 import com.ting.user.entity.SysRole;
 import com.ting.user.entity.SysUser;
 import com.ting.user.entity.UserSetting;
 import com.ting.user.entity.UserWallet;
+import com.ting.user.entity.UserAuth;
 import com.ting.user.mapper.SysRoleMapper;
+import com.ting.user.mapper.UserAuthMapper;
 import com.ting.user.mapper.SysUserMapper;
 import com.ting.user.mapper.SysUserRoleMapper;
 import com.ting.user.mapper.UserSettingMapper;
@@ -39,10 +43,12 @@ public class UserService {
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
     private final SysUserRoleMapper sysUserRoleMapper;
+    private final UserAuthMapper userAuthMapper;
     private final UserSettingMapper userSettingMapper;
     private final UserWalletMapper userWalletMapper;
     private final PasswordEncoder passwordEncoder;
     private final StringRedisTemplate stringRedisTemplate;
+    private final ObjectMapper objectMapper;
 
     public LoginResponse login(LoginRequest request) {
         SysUser user = sysUserMapper.selectOne(new LambdaQueryWrapper<SysUser>()
@@ -112,7 +118,19 @@ public class UserService {
                 AuthConstants.ROLE_REDIS_PREFIX + token,
                 String.join(",", roles),
                 ttl);
-        return new LoginResponse(token, user.getId(), user.getUsername(), user.getNickname(), roles);
+
+        UserAuth auth = userAuthMapper.selectOne(new LambdaQueryWrapper<UserAuth>()
+                .eq(UserAuth::getUserId, user.getId()));
+        Integer authStatus = auth == null ? null : auth.getStatus();
+        boolean faceEnrolled = auth != null && auth.getFaceEnrolled() != null && auth.getFaceEnrolled() == 1;
+        return new LoginResponse(
+                token,
+                user.getId(),
+                user.getUsername(),
+                user.getNickname(),
+                roles,
+                authStatus,
+                faceEnrolled);
     }
 
     /** 昵称模糊查询，返回 List（≈ JS 的 User[]） */
@@ -140,7 +158,42 @@ public class UserService {
         profile.setNickname(user.getNickname());
         profile.setStatus(user.getStatus());
         profile.setRoles(listRoles(userId));
+
+        UserAuth auth = userAuthMapper.selectOne(new LambdaQueryWrapper<UserAuth>()
+                .eq(UserAuth::getUserId, userId));
+        if (auth != null) {
+            profile.setAuthStatus(auth.getStatus());
+            profile.setFaceEnrolled(auth.getFaceEnrolled() != null && auth.getFaceEnrolled() == 1);
+        } else {
+            profile.setFaceEnrolled(false);
+        }
+
+        UserWallet wallet = userWalletMapper.selectOne(new LambdaQueryWrapper<UserWallet>()
+                .eq(UserWallet::getUserId, userId));
+        profile.setBalance(wallet == null || wallet.getBalance() == null ? BigDecimal.ZERO : wallet.getBalance());
+        profile.setSummary(loadSummary(userId));
         return profile;
+    }
+
+    private UserSummary loadSummary(Long userId) {
+        UserSetting setting = userSettingMapper.selectOne(new LambdaQueryWrapper<UserSetting>()
+                .eq(UserSetting::getUserId, userId));
+        if (setting == null || !StringUtils.hasText(setting.getSettings())) {
+            return new UserSummary();
+        }
+        try {
+            var node = objectMapper.readTree(setting.getSettings());
+            if (node.has("summary") && node.get("summary").isObject()) {
+                return objectMapper.treeToValue(node.get("summary"), UserSummary.class);
+            }
+            // 兼容：settings 根上直接带统计字段
+            if (node.has("totalOrder") || node.has("level")) {
+                return objectMapper.treeToValue(node, UserSummary.class);
+            }
+        } catch (Exception ignored) {
+            // 解析失败用默认汇总
+        }
+        return new UserSummary();
     }
 
     public List<String> listRoles(Long userId) {

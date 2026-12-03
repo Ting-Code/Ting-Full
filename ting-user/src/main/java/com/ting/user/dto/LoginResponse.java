@@ -14,4 +14,10 @@ public class LoginResponse {
     private String username;
     private String nickname;
     private List<String> roles;
+    /**
+     * 实名状态：null 未提交；1待审 2通过 3驳回（对照课内 realAuth）。
+     */
+    private Integer authStatus;
+    /** 是否已人脸建档（对照 archive / achieve） */
+    private boolean faceEnrolled;
 }

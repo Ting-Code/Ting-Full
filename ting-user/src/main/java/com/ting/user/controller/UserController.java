@@ -5,6 +5,9 @@ import com.ting.common.result.R;
 import com.ting.user.dto.LoginRequest;
 import com.ting.user.dto.RegisterRequest;
 import com.ting.user.dto.LoginResponse;
+import com.ting.user.dto.PageResult;
+import com.ting.user.dto.UserPageItem;
+import com.ting.user.dto.UserPageQuery;
 import com.ting.user.dto.UserProfile;
 import com.ting.user.entity.SysUser;
 import com.ting.user.service.UserService;
@@ -33,6 +36,14 @@ public class UserController {
     @GetMapping("/ping")
     public R<String> ping() {
         return R.ok("pong");
+    }
+
+    /**
+     * 管理端分页（对照司机分页）。需登录；建议 ADMIN（网关角色头可再收紧）。
+     */
+    @GetMapping("/page")
+    public R<PageResult<UserPageItem>> page(UserPageQuery query) {
+        return R.ok(userService.pageUsers(query));
     }
 
     @PostMapping("/login")

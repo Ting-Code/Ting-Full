@@ -1,0 +1,22 @@
+CREATE TABLE ride_order (
+    id              BIGINT PRIMARY KEY AUTO_INCREMENT,
+    passenger_id    BIGINT         NOT NULL,
+    driver_id       BIGINT         NULL,
+    status          TINYINT        NOT NULL COMMENT '见 OrderStatus.code',
+    from_address    VARCHAR(255)   NOT NULL,
+    to_address      VARCHAR(255)   NOT NULL,
+    from_lat        DECIMAL(10,7)  NOT NULL,
+    from_lng        DECIMAL(10,7)  NOT NULL,
+    to_lat          DECIMAL(10,7)  NOT NULL,
+    to_lng          DECIMAL(10,7)  NOT NULL,
+    distance_m      BIGINT         NOT NULL COMMENT '服务端重算里程（米）',
+    duration_s      BIGINT         NOT NULL COMMENT '服务端重算时长（秒）',
+    amount          DECIMAL(12,2)  NOT NULL COMMENT '服务端计价（元）',
+    plate_no        VARCHAR(32)    NULL,
+    car_type        VARCHAR(32)    NULL,
+    expire_at       DATETIME       NOT NULL COMMENT '无人接单过期时间',
+    created_at      DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at      DATETIME       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_passenger_status (passenger_id, status),
+    KEY idx_status_expire (status, expire_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='代驾订单（对照课内创单）';

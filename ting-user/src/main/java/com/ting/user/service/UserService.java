@@ -8,6 +8,12 @@ import com.ting.user.dto.LoginRequest;
 import com.ting.user.dto.LoginResponse;
 import com.ting.user.dto.RegisterRequest;
 import com.ting.user.dto.UserProfile;
+import java.util.stream.Collectors;
+import java.util.ArrayList;
+import com.ting.user.dto.UserPageQuery;
+import com.ting.user.dto.UserPageItem;
+import com.ting.user.dto.PageResult;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ting.user.dto.UserSummary;
 import com.ting.user.entity.SysRole;
@@ -38,7 +44,7 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class UserService {
 
-    private static final String DEFAULT_SETTINGS_JSON = "{\"notify\":true,\"theme\":\"system\"}";
+    private static final String DEFAULT_SETTINGS_JSON = "{\"notify\":true,\"theme\":\"system\",\"autoAccept\":false,\"orientation\":false,\"listenOrder\":true,\"minMileage\":0,\"range\":5}";
 
     private final SysUserMapper sysUserMapper;
     private final SysRoleMapper sysRoleMapper;
@@ -210,4 +216,109 @@ public class UserService {
         stringRedisTemplate.expire(AuthConstants.ROLE_REDIS_PREFIX + token, 24, TimeUnit.HOURS);
         return Long.valueOf(userId);
     }
+
+    /**
+     * 管理端分页：动态条件；page 从 1 起（对照课内 page→start=(page-1)*size）。
+     * 【关键】总数为 0 不必再查列表；未实名字段用空串而不是 null。
+     */
+    public PageResult<UserPageItem> pageUsers(UserPageQuery query) {
+        long pageNo = query.getPage() <= 0 ? 1 : query.getPage();
+        long size = query.getSize() <= 0 ? 10 : query.getSize();
+
+        if (query.getAuthStatus() != null) {
+            return pageUsersByAuth(query, pageNo, size);
+        }
+
+        LambdaQueryWrapper<SysUser> qw = buildUserWrapper(query);
+        Page<SysUser> page = sysUserMapper.selectPage(new Page<>(pageNo, size), qw);
+        List<SysUser> users = page.getRecords() == null ? List.of() : page.getRecords();
+        if (users.isEmpty()) {
+            return new PageResult<>(List.of(), 0, pageNo, size);
+        }
+        return new PageResult<>(toPageItems(users), page.getTotal(), pageNo, size);
+    }
+
+    private PageResult<UserPageItem> pageUsersByAuth(UserPageQuery query, long pageNo, long size) {
+        LambdaQueryWrapper<UserAuth> aw = new LambdaQueryWrapper<UserAuth>()
+                .eq(UserAuth::getStatus, query.getAuthStatus())
+                .orderByDesc(UserAuth::getId);
+        Page<UserAuth> authPage = userAuthMapper.selectPage(new Page<>(pageNo, size), aw);
+        List<UserAuth> auths = authPage.getRecords() == null ? List.of() : authPage.getRecords();
+        if (auths.isEmpty()) {
+            return new PageResult<>(List.of(), 0, pageNo, size);
+        }
+        List<Long> userIds = auths.stream().map(UserAuth::getUserId).collect(Collectors.toList());
+        List<SysUser> users = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                .in(SysUser::getId, userIds));
+        var userById = users.stream().collect(Collectors.toMap(SysUser::getId, u -> u, (a, b) -> a));
+
+        List<UserPageItem> items = new ArrayList<>();
+        for (UserAuth auth : auths) {
+            SysUser u = userById.get(auth.getUserId());
+            if (u == null) {
+                continue;
+            }
+            if (StringUtils.hasText(query.getUsername())
+                    && (u.getUsername() == null || !u.getUsername().contains(query.getUsername().trim()))) {
+                continue;
+            }
+            if (StringUtils.hasText(query.getNickname())
+                    && (u.getNickname() == null || !u.getNickname().contains(query.getNickname().trim()))) {
+                continue;
+            }
+            if (query.getStatus() != null && !query.getStatus().equals(u.getStatus())) {
+                continue;
+            }
+            items.add(toPageItem(u, auth));
+        }
+        return new PageResult<>(items, authPage.getTotal(), pageNo, size);
+    }
+
+    private LambdaQueryWrapper<SysUser> buildUserWrapper(UserPageQuery query) {
+        LambdaQueryWrapper<SysUser> qw = new LambdaQueryWrapper<>();
+        if (StringUtils.hasText(query.getUsername())) {
+            qw.like(SysUser::getUsername, query.getUsername().trim());
+        }
+        if (StringUtils.hasText(query.getNickname())) {
+            qw.like(SysUser::getNickname, query.getNickname().trim());
+        }
+        if (query.getStatus() != null) {
+            qw.eq(SysUser::getStatus, query.getStatus());
+        }
+        qw.orderByDesc(SysUser::getId);
+        return qw;
+    }
+
+    private List<UserPageItem> toPageItems(List<SysUser> users) {
+        List<Long> ids = users.stream().map(SysUser::getId).collect(Collectors.toList());
+        List<UserAuth> auths = userAuthMapper.selectList(new LambdaQueryWrapper<UserAuth>()
+                .in(UserAuth::getUserId, ids));
+        var authByUser = auths.stream().collect(Collectors.toMap(UserAuth::getUserId, a -> a, (a, b) -> a));
+        List<UserPageItem> items = new ArrayList<>();
+        for (SysUser u : users) {
+            items.add(toPageItem(u, authByUser.get(u.getId())));
+        }
+        return items;
+    }
+
+    private static UserPageItem toPageItem(SysUser u, UserAuth auth) {
+        UserPageItem item = new UserPageItem();
+        item.setId(u.getId());
+        item.setUsername(u.getUsername());
+        item.setNickname(u.getNickname() == null ? "" : u.getNickname());
+        item.setStatus(u.getStatus());
+        item.setCreatedAt(u.getCreatedAt());
+        if (auth != null) {
+            item.setAuthStatus(auth.getStatus());
+            item.setFaceEnrolled(auth.getFaceEnrolled() != null && auth.getFaceEnrolled() == 1);
+            item.setRealName(auth.getRealName() == null ? "" : auth.getRealName());
+            item.setTel(auth.getTel() == null ? "" : auth.getTel());
+        } else {
+            item.setFaceEnrolled(false);
+            item.setRealName("");
+            item.setTel("");
+        }
+        return item;
+    }
+
 }

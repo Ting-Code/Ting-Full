@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.ting.common.exception.BizException;
 import com.ting.common.face.FaceEnrollmentClient;
 import com.ting.user.dto.EnrollFaceRequest;
+import com.ting.user.dto.ReviewAuthRequest;
 import com.ting.user.dto.SubmitAuthRequest;
 import com.ting.user.entity.UserAuth;
 import com.ting.user.mapper.SysUserMapper;
@@ -157,4 +158,55 @@ public class AuthService {
         }
         return s.trim();
     }
+
+    /** 管理端查看某用户实名申请（对照按 driverId 查面板详情） */
+    public UserAuth getByUserId(Long targetUserId) {
+        if (targetUserId == null || targetUserId < 1) {
+            throw new BizException("用户 ID 无效");
+        }
+        UserAuth auth = userAuthMapper.selectOne(new LambdaQueryWrapper<UserAuth>()
+                .eq(UserAuth::getUserId, targetUserId));
+        if (auth == null) {
+            throw new BizException("该用户尚未提交实名认证");
+        }
+        return auth;
+    }
+
+    /**
+     * 审批状态机：仅待审可批/驳；仅已通过可撤销回待审。
+     * 【关键】须由具备管理权限的调用方触发；本方法不解析 Token。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public UserAuth review(ReviewAuthRequest req) {
+        UserAuth auth = getByUserId(req.getUserId());
+        String action = req.getAction() == null ? "" : req.getAction().trim().toUpperCase();
+        Integer st = auth.getStatus() == null ? STATUS_PENDING : auth.getStatus();
+
+        switch (action) {
+            case "APPROVE" -> {
+                if (st != STATUS_PENDING) {
+                    throw new BizException("仅待审申请可通过");
+                }
+                auth.setStatus(STATUS_APPROVED);
+            }
+            case "REJECT" -> {
+                if (st != STATUS_PENDING) {
+                    throw new BizException("仅待审申请可驳回");
+                }
+                auth.setStatus(STATUS_REJECTED);
+            }
+            case "REVOKE" -> {
+                if (st != STATUS_APPROVED) {
+                    throw new BizException("仅已通过实名可撤销");
+                }
+                // 课内撤销→审核中(3)；本仓库撤销→待审(1)，便于再次提交/重审
+                auth.setStatus(STATUS_PENDING);
+            }
+            default -> throw new BizException("action 应为 APPROVE / REJECT / REVOKE");
+        }
+        userAuthMapper.updateById(auth);
+        // TODO: 通知用户审批结果（课内标记，消息系统后补）
+        return auth;
+    }
+
 }

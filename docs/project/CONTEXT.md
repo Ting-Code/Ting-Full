@@ -43,7 +43,7 @@
 
 - `ting-*`；`X-Token`；网关 `8080`  
 - 文档：LEARNING + CONTEXT；学习笔记 `docs/notes/`（**提交 Git**）；**660 电子书**在 `docs/origin/`（gitignore，不提交）
-- **阶段笔记：** `java基础.md` · `mysql基础.md` · `java提效.md` · `springboot基础.md` · `springcloudalibaba基础.md`（阶段 3 骨架，过关阶段 2 后再填）· **`prompt工程.md`（LLM 插课）**
+- **阶段笔记：** `java基础.md` · `mysql基础.md` · `java提效.md` · `springboot基础.md` · `springcloudalibaba基础.md`（阶段 3 骨架，过关阶段 2 后再填）· **`大模型应用.md`（LLM 插课）**
 - 笔记编排：关联条目尽量 **3 或 5**，避免正好 4（口述题等同理）
 - **详略约定（2026-11-19）：** 关键新知识标 `> 关键：` /【关键】；其余简约；Vue/CLI 基础跳过且不写笔记
 - 带学 A · Java：按 LEARNING 表顺序（对齐 660 第 1～16 部分）；读 `docs/origin` 电子书 + 写 `docs/notes/java基础.md`；不逐字复述。第 17 章起等阶段 2。  
@@ -53,6 +53,7 @@
 
 | 何时 | 决策 | 做法 |
 |------|------|------|
+| 2026-12-10 | 笔记补全 | 按原文补必要点：线程生命周期；Boot 的过滤器/拆表/密码/异步/定时/发布；微服务的追踪、轨迹、内容复核与上线判断；规划与多智能体。Vue、集群安装、渠道联调仍不写 |
 | 2026-12-08 | 项目目的 | 主目标改为 AI 应用开发（岗位在增加，且能在本仓库补齐）；鸿蒙作备选；传统 Java 后端与算法/嵌入式不做目标。细纲按此重写 |
 | 2026-11-30 | 568-E4.2 | 第2章：Docker 部署中间件清单点名；Nacos/Feign/鉴权/BFF；TX-LCN 了解、Seata 弱化 |
 | 2026-12-02 | 边学边落地 | 对照 S1.2：POST /api/user/register；username 防重；用户/角色/设置/钱包同库本地事务；发 Redis Token |
@@ -86,6 +87,7 @@
 | 2026-12-08 | 303-F2 | 面试：创单重算、SETNX 抢单、支付幂等 |
 | 2026-12-08 | 303-F3 | 面试：履约握手与同显两套定位 |
 | 2026-12-08 | P2 收束→P3 | 创单/登录链对照完成；开 P3 Bug Case1 |
+| 2026-12-08 | 笔记补缺 | MySQL 补视图/CTE/窗口/易错/慢查询/改写/阻塞死锁检测；Boot 补分页/校验全局异常/雪花保存/Token拦截（课内已讲未落笔记） |
 | 2026-11-30 | 568 资料就位 | origin 已有代驾全栈课；docx 文稿基本齐全；可开 E4.2/第2章 |
 | 2026-11-30 | 下一步 | 主线等 **568** 进 origin 后跟课补全；期间可选 Ting-Full 热手；不做 358/132（已从文档删除） |
 | 2026-08 | 技术栈 | Java + Boot3 + SCA + MySQL + Redis + React |
@@ -137,7 +139,7 @@
 | 2026-11-24 | 474 日志流水号 | Logback `%X{LOG_ID}` + MDC；请求入口 AOP 用雪花填；Job 不经 AOP 需自行 put |
 | 2026-11-24 | 474 定时汇总 | 电子书 doc/view/vote 用定时 + group by 汇总，不在每次点赞/阅读里改 ebook；`@EnableScheduling` + cron |
 | 2026-11-24 | 474 阅读点赞 | MapperCust 自增 SQL；vote + Redis(IP+docId) 防重复；ebook 汇总/定时后置 |
-| 2026-11-25 | Prompt 插课 | origin 加入 `prompt-engineering-for-developers`；笔记 `prompt工程.md`；当前 G1.1；不替代 660→303 主线 |
+| 2026-11-25 | Prompt 插课 | origin 加入 `prompt-engineering-for-developers`；笔记 `大模型应用.md`；当前 G1.1；不替代 660→303 主线 |
 | 2026-11-25 | Building Systems 资料 | origin 加入 `building-systems-with-the-chatgpt-api`；排在 G1 之后作 G2；当前仍 G1.1 |
 | 2026-11-30 | G3.3 重开 | 用户要求重学工具使用；进度拨回 G3.3，下一 G3.4 |
 | 2026-11-30 | G3.4 | Evals 2×2 + 错误分析 + 组件级 + 成本延迟；下一 G3.5 规划/多智能体 |

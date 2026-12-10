@@ -941,6 +941,9 @@ public class User {
 **利：** 少样板、属性变更少漏改、类更短。  
 **弊：** 源码「不完整」、排错可能指到「不存在的行」、强依赖 IDE 插件；`@Data` 对实体生成 equals/hashCode 在 JPA 等场景要谨慎。
 
+> 补：子类上的 `@Data` / `@EqualsAndHashCode` 默认不算父类字段。继承实体要加 `callSuper = true`，否则父类主键不同，子类字段相同也会被当成同一个对象。
+
+
 ### 7.1 练习 ★★★★
 
 1. Lombok 在编译期还是运行期生成代码？  

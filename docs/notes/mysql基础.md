@@ -428,7 +428,10 @@ SELECT d, d+d, m, m+m FROM t_num;
 SQL = Structured Query Language（结构化查询语言）。  
 用途只有一件事：让你用语句操作**关系型数据库**里的数据（建库建表、增删改查、管权限、管事务）。
 
-和 Java 的差别：Java 要写「怎么一步步算」；SQL 写「我要什么结果」。  
+和 Java 的差别：Java 要写「怎么一步步算」；SQL 写「我要什么结果」。
+> 补：程序连库靠驱动和连接池，账号放配置，不写进仓库。命令行只适合本机排查。业务代码不要为了「会连库」再学一套脚本语言驱动。
+
+  
 例如业务说「从用户表里取出 status=1 的人」→ 对应一句 `SELECT … FROM user WHERE status=1`。  
 数据库自己决定怎么查，你不用写循环扫表。
 
@@ -1431,6 +1434,8 @@ SELECT * FROM imc_user
 WHERE reg_time >= '2019-01-01' AND reg_time < '2019-01-02';
 ```
 
+> 补：联合索引 `(a, b)`，条件是 `a = ? AND b > ?` 时，存储引擎可以在索引里先用 `b` 滤掉一部分再回表，这叫索引下推。对列套函数仍然用不上索引。
+
 ### 4.2 练习 ★★★★★
 
 1. JOIN 时为什么强调关联列要有索引？  
@@ -1699,4 +1704,252 @@ InnoDB 一般会**自动检测**，回滚其中占用资源较少的一方，让
 2. 阻塞是一方等另一方放锁；死锁是互相等、形成环。  
 3. 自动检测并回滚其中一方。  
 4. 统一加锁/访问顺序；短事务；失败重试。  
-5. 持锁时间短，别人等待时间也短。  
+5. 持锁时间短，别人等待时间也短。
+
+---
+
+## 第6章 查询进阶
+
+### 6.1 视图 ★★★
+
+**是什么**
+
+视图 = **虚拟表**：用 `CREATE VIEW` 把一条查询存成名字；查视图像查表，但**不存数据**，数据仍在底层物理表。
+
+```sql
+CREATE VIEW vm_course AS
+SELECT a.course_id, a.title, b.class_name
+FROM imc_course a
+JOIN imc_class b ON b.class_id = a.class_id;
+
+SELECT * FROM vm_course WHERE class_name = 'MySQL';
+```
+
+**为什么**
+
+多表 JOIN 经常复用 → 写成视图，调用方只记一个名字，少抄长 SQL。也可做权限隔离（只开放视图列）。
+
+**注意**
+
+- 底层表结构大改时，视图可能失效，要同步维护。  
+- 复杂视图上的写操作限制多，入门先当**只读查询封装**用。
+
+### 6.1 练习 ★★★
+
+1. 视图里存不存真实数据行？  
+2. 创建视图的核心关键字是什么？  
+3. 视图相对「每次手写同一段 JOIN」的好处？  
+
+**答案**
+
+1. 不存；执行时按定义去查物理表。  
+2. `CREATE VIEW … AS SELECT …`。  
+3. 复用、简化调用、可隐藏底层表细节。  
+
+
+### 6.2 CTE 与窗口函数 ★★★★
+
+**是什么**
+
+- **CTE（公共表表达式）**：`WITH` 起一个**命名临时结果集**，只在本条语句执行期间有效；可比子查询更清晰，且**可多次引用**；`WITH RECURSIVE` 可自引用（树/序列）。  
+- **窗口函数**：对「一组行」算值，但**不折叠行数**（和 `GROUP BY` 不同）；靠 `OVER (PARTITION BY … ORDER BY …)` 划窗口。
+
+```sql
+-- 普通 CTE：命名后可多次引用
+WITH cte AS (
+  SELECT title, learn_count, class_id
+  FROM imc_course
+  WHERE learn_count > 2000
+)
+SELECT * FROM cte
+UNION ALL
+SELECT * FROM cte;
+
+-- 递归 CTE：生成 1～10
+WITH RECURSIVE seq AS (
+  SELECT 1 AS n
+  UNION ALL
+  SELECT n + 1 FROM seq WHERE n < 10
+)
+SELECT * FROM seq;
+
+-- 窗口：分区内排名（不减少行）
+SELECT title, score,
+       ROW_NUMBER() OVER (PARTITION BY class_name ORDER BY score DESC) AS rn,
+       RANK()       OVER (PARTITION BY class_name ORDER BY score DESC) AS rk,
+       DENSE_RANK() OVER (PARTITION BY class_name ORDER BY score DESC) AS drk
+FROM score_view;
+```
+
+**`ROW_NUMBER` / `RANK` / `DENSE_RANK`**
+
+| 函数 | 同分时 | 后面名次 |
+|------|--------|----------|
+| `ROW_NUMBER` | 仍给不同序号 | 连续 |
+| `RANK` | 同名次 | **有空隙**（两名第1 → 下一名是 3） |
+| `DENSE_RANK` | 同名次 | **无空隙**（两名第1 → 下一名是 2） |
+
+典型用法：分区内「前 N」——先窗口排名，再外包一层 `WHERE rn <= 3`（常再套一层 CTE）。  
+聚合也可当窗口用：`SUM(learn_count) OVER (PARTITION BY class_name)` 算「本行所属类的合计」，行数不变，便于算占比。
+
+> 补：MySQL 8.0+ 才有 CTE/窗口；旧库多用子查询或应用层算。递归 CTE 必须写终止条件，否则死循环。
+
+### 6.2 练习 ★★★★
+
+1. CTE 和子查询相比，多引用时差在哪？  
+2. 窗口函数会不会把多行收成一行？  
+3. `RANK` 与 `DENSE_RANK` 在并列第一后的下一名？  
+4. 「每类前三」通常怎么写？  
+5. `WITH RECURSIVE` 缺终止条件会怎样？  
+
+**答案**
+
+1. CTE 命名一次可多次引用；子查询每次要重写一段。  
+2. 不会；每行仍在，只是多算了窗口列。  
+3. `RANK` 跳到 3；`DENSE_RANK` 仍是 2。  
+4. 窗口算名次 → CTE/子查询包一层 → `WHERE` 名次 ≤ 3。  
+5. 可能一直递归到报错或拖垮会话。  
+
+
+### 6.3 SQL 易错点 ★★★★
+
+**常见坑（现象 → 改法）**
+
+1. **用 `COUNT(*)` 判断「有没有」**  
+   InnoDB 常要扫完符合条件的行才返回。  
+   → 改：`SELECT 1 … LIMIT 1`（或 `EXISTS`），找到一行就停。
+
+2. **更新后再查一遍判断成功**  
+   → 改：看 `ROW_COUNT()` / 驱动返回的 affected rows。
+
+3. **外连接把业务过滤塞进 `ON`**  
+   内连接时 `ON` 与 `WHERE` 常看起来一样；**左/右连接**时，`ON` 只影响「能不能配上」，`WHERE` 才滤最终结果。过滤主表条件应放 `WHERE`，否则语义容易错。
+
+4. **`WHERE` 子查询里列名忘写表前缀**  
+   外层有同名列时，内层写错列名可能**不报错**，变成「引用了外层列」，结果全表都过。  
+   → 改：子查询列一律 `表.列`；更稳是改写成 `JOIN` / `EXISTS`。
+
+5. **给 NOT NULL / 有默认值的列硬插 `NULL`**  
+   → 改：遵守约束，不要插空。
+
+### 6.3 练习 ★★★★
+
+1. 判断「是否存在符合条件的行」，为何常不用 `COUNT(*)`？  
+2. 更新是否成功，工作中优先看什么？  
+3. 子查询列名不写表前缀，最阴的后果是什么？  
+
+**答案**
+
+1. 可能扫完全部匹配行；`LIMIT 1` / `EXISTS` 更早结束。  
+2. 受影响行数（如 `ROW_COUNT()`），不必再 SELECT 一次。  
+3. 可能静默引用外层列，查出错误全集还不报错。  
+
+
+---
+
+## 第7章 SQL 优化流程
+
+### 7.1 优化步骤与慢查询 ★★★★★
+
+**优化一般步骤**
+
+```text
+1) 发现慢 SQL
+2) EXPLAIN 看执行计划
+3) 优先：索引优化（让计划走对索引）
+4) 不够再：改写 SQL
+5) 数据量极大再考虑：拆分（垂直/水平；本课不展开）
+```
+
+前提仍是：**表设计合理**；设计烂，优化器也救不动。
+
+**怎么发现慢 SQL**
+
+| 渠道 | 特点 |
+|------|------|
+| 用户/测试反馈「某页很慢」 | 准，但被动，往往已伤体验 |
+| **慢查询日志** | 主动；超时阈值的 SQL 落盘再分析 |
+| `information_schema.processlist`（或 `SHOW PROCESSLIST`） | **实时**看正在跑、耗时长的语句 |
+
+**慢查询日志（要点）**
+
+- 默认常关：`slow_query_log=ON` 才记。  
+- `long_query_time`：超过多少秒记一条（可小数）；演示可调小，线上常设亚秒级阈值。  
+- `log_queries_not_using_indexes`：也可把「没用索引」的记下来（噪音可能大）。  
+- 分析可用 `mysqldumpslow`；Percona 的 `pt-query-digest` 统计更全。
+
+```sql
+-- 实时：执行超过 60 秒的连接（需足够权限）
+SELECT * FROM information_schema.processlist WHERE TIME > 60;
+```
+
+**EXPLAIN**
+
+入门列见第 4.3 节。优化时优先盯：`type` 是否 `ALL`、`key` 是否 `NULL`、`rows` 是否过大、`Extra` 是否 `Using filesort` / `Using temporary`。
+
+> 补：索引不是越多越好——拖慢写、也拖慢优化器选型；`IN` 列表一般能用索引（别和「OR 难用索引」混为一谈）；WHERE 列顺序优化器常会调整，关键仍是**最左前缀**能否匹配。
+
+### 7.1 练习 ★★★★★
+
+1. SQL 优化的常见顺序三步（发现之后）？  
+2. 慢查询日志靠哪个阈值参数？  
+3. 想实时看「现在谁很慢」看什么？  
+4. EXPLAIN 优先盯哪几列？  
+5. 为何说「索引越多越好」是误区？  
+
+**答案**
+
+1. 看执行计划 → 索引优化 → 不够再改写 SQL。  
+2. `long_query_time`（配合开启 `slow_query_log`）。  
+3. `processlist`（按 `Time` 过滤）。  
+4. `type`、`key`、`rows`，再看 `Extra`。  
+5. 拖慢写入与更新，候选索引过多也会增加优化器评估成本。  
+
+
+### 7.2 SQL 改写 ★★★★
+
+**何时改写**
+
+索引加对了计划仍差，或条件本身就让优化器用不上索引时，改写法。
+
+**常用手法**
+
+1. **`NOT IN` / 反差集 → `LEFT JOIN … WHERE 右表键 IS NULL`**  
+   查「分类下没有课程的分类」：左连课程表，右表关联键为 `NULL` 的即差集；往往更好走索引、语义也清晰。
+
+2. **对列做运算导致走不了索引**  
+   如 `WHERE content_score + logic_score + local_score > 28`：即使三列各有索引也难用。  
+   → 改：生成**计算列**（Generated Column）存合计，再**在计算列上建索引**，条件改写为 `WHERE total_score > 28`。
+
+3. **能 `EXISTS` / `JOIN` 就少写易错的相关子查询**（见 6.3）。
+
+案例：三项评分求和过滤 → 建 `total` 计算列 + 索引后，`EXPLAIN` 从 `ALL` 变为走索引。
+
+### 7.2 练习 ★★★★
+
+1. 索引优化无效时，下一步常做什么？  
+2. 「没有课程的分类」为何常用左连接 + `IS NULL`？  
+3. 为什么 `WHERE a+b+c > ?` 很难吃到普通索引？  
+
+**答案**
+
+1. 改写 SQL（或再评估是否该拆分数据）。  
+2. 表达差集清晰，且常比 `NOT IN` 子查询更好用索引。  
+3. 条件不是「单列原始值」比较，优化器无法直接用单列/联合索引定位。  
+
+
+### 5.3 补：检测阻塞与死锁 ★★★
+
+> 接 5.3「锁 · 阻塞 · 死锁」。排障时多记两条：
+
+**阻塞**
+
+- 含义：一方持锁，另一方在**等**（不是死锁环）。  
+- 检测（MySQL 8）：查 `sys.innodb_lock_waits` 等，看谁在等谁。  
+- 处理：应急可 `KILL` 占锁会话；**治本**是缩短事务、优化慢 SQL，让锁尽快释放。
+
+**死锁**
+
+- InnoDB 会自动回滚一方；应用侧可能「有时成功有时失败」。  
+- 打开 `innodb_print_all_deadlocks=ON`，死锁详情进错误日志，便于还原两个事务在抢什么。  
+- 治本：多事务**按相同顺序**访问资源（把死锁变成短阻塞）+ 失败重试。

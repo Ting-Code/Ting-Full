@@ -332,11 +332,11 @@ Java 高效写法 / 工具提效（Stream、Lombok、校验、IDEA 等）。**�
 
 
 
-## 插课 · Prompt 工程（全栈 LLM 应用）★★★★★
+## 插课 · 大模型应用 ★★★★★
 
 **定位：** 全栈插课，学完可回 568 主线；**不替代** 660→303。  
 **资料：** `docs/origin/prompt-engineering-for-developers/`（中文讲义 + Notebook，本机对照，不提交）。  
-**笔记：** `docs/notes/prompt工程.md`。  
+**笔记：** `docs/notes/大模型应用.md`。  
 **建议顺序：** G1 本课 → **G2 Building Systems**（`docs/origin/building-systems-with-the-chatgpt-api/`，Datawhale 必修二）→ **G3 Agentic AI**（`docs/origin/agentic-ai/`）。
 
 
@@ -435,7 +435,7 @@ Java 高效写法 / 工具提效（Stream、Lombok、校验、IDEA 等）。**�
 
 | 项   | 做法                      |
 | --- | ----------------------- |
-| 当前  | **Prompt · G3.1**（插课）；笔记 `prompt工程.md` |
+| 当前  | **Prompt · G3.1**（插课）；笔记 `大模型应用.md` |
 | 视频  | 只记课号；平台名/链接不写进文档        |
 | 仓库  | 阶段 2～3 真联调 Ting-Full    |
 | 卡住  | 直接给答案 + 为什么             |

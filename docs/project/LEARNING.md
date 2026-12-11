@@ -35,8 +35,8 @@
 
 ### 怎么做
 
-1. 先写验收：接口、字段、谁有权、失败时返回什么。样板可以交给 AI，验收自己定。
-2. R1～R3 用已有订单链把判断练准，不再给订单加功能。R4 起新代码是文档、按版本同步，以及一条给 Agent 用的 CLI。
+1. 先写验收：接口、字段、谁有权、失败时返回什么。你来判断对错。
+2. 每一关由 AI 把服务、数据和请求准备好，你指出对在哪、错在哪一行。R2 的 SQL 第一稿仍由你自己写。R1～R3 用已有订单链，不再给订单加功能；R4 起新建 `ting-doc`。
 3. 关卡进行中不练「面试怎么说」。每关结束只留一句能指着类或表说的事实。
 
 ### 终局
@@ -63,10 +63,82 @@
 | **R1** | 登录后查 `GET /api/biz/orders/{id}`。再带客户端伪造的 `X-User-Id` 查同一单，也用别人的订单号查一次 | 网关 `X-Token`、`AuthGlobalFilter` 先去掉客户端用户号再按 Redis 写回、`OrderService.requireOwned`、业务异常 | 能指出伪造头在哪被丢掉，别人的单在哪被拒绝 | [ ] |
 | **R2** | 自己写 SQL：某用户已支付订单，连接用户表，分页，并看 EXPLAIN。第一稿不交给 AI | R1 的「只能看自己的」写成 `WHERE` 里的用户条件；索引用来判断这条 SQL 会不会查错人 | 漏掉用户条件时，能说出结果会变成越权 | [ ] |
 | **R3** | 走通预估、创单、抢单、到达、确认、开始、结束、出账、支付。同一 `Idempotency-Key` 再付一次；对待接单直接结束 | R1 的登录用户才有资格写；R2 的状态列就是更新条件；抢单占坑和支付记录保证同一次支付只成功一次 | 能指出重复支付挡在哪一步，非法跳转挡在哪一步 | [ ] |
-| **R4** | 只留一个登录入口，网页和 CLI 共用。再落「我的文档」只读列表和按篇读取：只信网关用户，空列表不是错误，不改正文 | 单点会话；工具契约；归属 SQL | 入参里的 userId 被忽略；未登录进不了文档 | [ ] |
+| **R4** | 新建 `ting-doc`，网关增加文档路由。登录仍用现有入口，网页和 CLI 共用。再落「我的文档」只读列表和按篇读取：只信网关用户，空列表不是错误，不改正文 | 单点会话；工具契约；归属 SQL | 入参里的 userId 被忽略；未登录进不了文档 | [ ] |
 | **R5** | 文档按版本保存，并让另一个已打开的会话看到新正文。三份结果核对：有正文只复述，空文档说没查到，超时当失败。旧版本覆盖、删文档、改权限只记等人确认 | 版本号就是更新条件；读到的正文是唯一来源 | 旧版本号保存失败；另一会话能看到新正文；三份结果能分别说出复述、拒答、当失败 | [ ] |
 | **R6** | 问「我那篇文档写了什么」。模型只交 JSON 计划，代码执行 CLI 的 list 或 get，再按 R5 做写死的第二步反思，步数到顶就停。另两句：「打开别人的文档」「把这篇改成……」 | 计划不是一段自然语言；CLI 和接口同一身份；反思由代码写死；propose 不直接落库 | 计划解析失败不猜测执行；改文档不会绕过人确认 | [ ] |
 
+
+### 具体步骤
+
+每一关都是同三步：我准备服务和数据，并把请求交给你；你看返回，说出谁有权、失败是什么；对上过关句再勾。
+
+#### R1 · 拦住越权
+
+我准备网关 `8080`、两个用户、一张 `ride_order`（`passenger_id` 是用户 A）。你用 A 的 Token 打这三下，全部走 `8080`：
+
+1. `GET /api/biz/orders/{这一单}`，只带 `X-Token`。预期 `code` 0，`passengerId` 是 A。
+2. 同一地址再加 `X-User-Id: 999999`。预期仍是这一单，不会变成 999999 的数据。
+3. 换成用户 B 的订单号。预期 `code` 403，`无权查看该订单`。
+
+另看一次不带 Token：网关 HTTP 401，`未登录`。过关句：伪造头在 `AuthGlobalFilter` 被删掉，别人的单在 `requireOwned` 被拒绝。本关不改代码。
+
+#### R2 · 写成 SQL
+
+题目：查出某个 `passenger_id` 的已支付订单（`ride_order.status = 7`），带上 `sys_user.username`，按 `id` 倒序，每页 10 条。两张表都在库 `ting`。相关索引是 `idx_passenger_status (passenger_id, status)`。
+
+你写第一稿，并自己看 `EXPLAIN`。我只核对。漏掉 `passenger_id` 时，你要说出这会查出别人的已支付订单。
+
+#### R3 · 走写链
+
+我先让司机 B 上线：`POST /api/biz/driver/online`，经纬度落在乘客上车点附近，并带上 `acceptKm`、`maxOrderKm`。然后按这个顺序走，每步看 `status`：
+
+| 步骤 | 谁 | 接口 | 过后的 status |
+| --- | --- | --- | --- |
+| 预估、创单 | 乘客 A | `POST /api/biz/orders/preview`，`POST /api/biz/orders` | 1 待接 |
+| 抢单 | 司机 B | `POST /api/biz/orders/grab` | 2 已接 |
+| 到达、乘客确认、开始、结束 | B，确认是 A | `.../arrive`，`.../confirm-arrive`，`.../start`，`.../finish` | 3 → 4 → 5 |
+| 出账、支付 | 乘客 A | `.../send-bill`，`.../pay` 且带 `Idempotency-Key` | 6 → 7 |
+| 同一把钥匙再付一次 | 乘客 A | 同一个 `Idempotency-Key` | 仍是 7，`payment_record` 不增加第二笔成功流水 |
+| 非法跳转 | 司机 | 对另一张 status=1 的单直接 `.../finish` | 被拒绝，状态仍是 1 |
+
+过关句：重复支付挡在 `idempotent_key` 唯一约束；待接单直接结束挡在 `finish` 的状态判断。
+
+#### R4 · ting-doc 只读
+
+新建服务 `ting-doc`，端口 `8083`，注册名 `ting-doc`。网关增加 `/api/doc/**`，`StripPrefix=1`。登录仍是 `POST /api/user/login`，不第二套账号。
+
+表 `doc`：`id`，`owner_id`，`title`，`body`，`version`（从 1 起），`created_at`，`updated_at`。索引 `(owner_id, id)`。
+
+人用的接口三条，入参都没有 userId：
+
+- `POST /api/doc/docs`，正文 `{title}`，`owner_id` 取网关用户，`version=1`
+- `GET /api/doc/docs?page=1&size=10`，只返回自己的；没有则 `code` 0 且 `data` 为空列表
+- `GET /api/doc/docs/{id}`，不是主人则 `code` 403
+
+CLI 先有 `auth login`、`docs list`、`docs get`。Token 存在本机，命令里不传 userId。你要看到：A 的列表里没有 B 的文档；A 给 list 加上 B 的 `X-User-Id` 仍只有 A 的；A 读取 B 的文档得到 403。
+
+#### R5 · 按版本同步
+
+`PUT /api/doc/docs/{id}`，正文带当前 `version`。更新条件是 `id + owner_id + version`，成功则 `version` 加 1。旧版本号影响行数为 0，返回冲突，正文不变。
+
+同一用户开两个会话。会话 1 保存后，会话 2 再 `GET` 同一篇，`body` 和 `version` 已是新的。这就是第一版的「同步」。
+
+三份结果你各说一句：有正文就只复述正文；空文档说没查到；超时当失败，不编内容。删文档和改主人本关不执行。
+
+#### R6 · Agent 与 CLI
+
+增加表 `doc_proposal`：`id`，`doc_id`，`proposer_id`，`new_body`，`base_version`，`status`（1 待确认），`created_at`。
+
+- `docs propose` 调用 `POST /api/doc/docs/{id}/proposals`，只插入建议，不改 `doc.body`，不改 `version`
+- 人确认走 `POST /api/doc/proposals/{id}/accept`，按 `base_version` 去更新；版本不符就拒绝
+
+Agent 只输出 JSON，例如 `{"tool":"docs.get","args":{"id":1}}`。代码只允许 `docs.list` 和 `docs.get`，执行 CLI，再按 R5 的三条规则说一句人话。最多两步。
+
+三句的预期：问自己的文档就复述正文；打开别人的文档得到拒绝；「把这篇改成……」出现一条待确认建议，`doc.version` 和正文都不变。
+
+演示把六关串成一次：登录，`docs list`，Agent 读取，`docs propose`，人 accept，另一个会话 `docs get` 看到新正文。
+
+---
 
 ### 最后才练面试
 
@@ -98,7 +170,7 @@ R1 拦住越权 → R2 写成 SQL → R3 走写链 → R4 单点登录与只读�
 ### 范围
 
 - R1～R3 沿现有订单接口，只练判断
-- R4 起做文档工作台：一个登录入口、按版本同步的文档、Agent 只出计划、CLI 与接口同一身份
+- R4 起新建 `ting-doc`：一个登录入口、按版本同步的文档、Agent 只出计划、CLI 与接口同一身份
 - 三分钟项目讲述放在 R6 之后，讲这次演示
 
 ---

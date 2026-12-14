@@ -1,0 +1,23 @@
+{
+  "name": "platform-web",
+  "private": true,
+  "packageManager": "pnpm@10.4.1",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "turbo run dev --filter=@app/admin",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write ."
+  },
+  "prettier": "@app/config/prettier",
+  "devDependencies": {
+    "@app/config": "workspace:*",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.14",
+    "typescript": "~6.0.0"
+  }
+}

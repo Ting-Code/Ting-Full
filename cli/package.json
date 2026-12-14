@@ -1,0 +1,13 @@
+{
+  "name": "@ting/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "ting": "./bin/ting.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "description": "企业管理后台命令行：设备码登录、whoami、logout"
+}

@@ -1,0 +1,11 @@
+.git
+.idea
+.vscode
+.cursor
+docs
+**/target
+**/node_modules
+**/dist
+**/.turbo
+**/*.log
+deploy/.env

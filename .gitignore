@@ -6,26 +6,23 @@ target/
 .settings/
 .vscode/
 *.log
+logs/
 .DS_Store
 *.class
 .mvn/
 
-# 本机安装的中间件二进制 / 数据目录（不要提交）
-tools/
-
-# 每人自己的路径配置
-scripts/infra.local.env
-scripts/infra.local.ps1
-
 # 课程电子书（版权材料，仅本机带学对照，不提交）
 docs/origin/
 
-# 前端 monorepo (pnpm) — 全部在 ting-web/ 下
-ting-web/node_modules/
-ting-web/**/node_modules/
-ting-web/**/dist/
-ting-web/.pnpm-store/
+# 前端 monorepo（pnpm + Turborepo）
+web/node_modules/
+web/**/node_modules/
+web/**/dist/
+web/**/.turbo/
+web/.pnpm-store/
+cli/node_modules/
 *.tsbuildinfo
 
-# local object storage
-data/storage/
+# 本机环境变量
+.env
+.env.local

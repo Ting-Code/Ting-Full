@@ -1,0 +1,86 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  config:
+    import: optional:nacos:gateway.yaml
+  cloud:
+    nacos:
+      server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+      discovery:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+      config:
+        server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+    sentinel:
+      # 启动即初始化，不等第一个请求
+      eager: true
+      scg:
+        # 排在 ClientAddressFilter（最高优先级）之后，按 IP 限流才拿到真实客户端地址
+        order: -2147483000
+      datasource:
+        gw-api-group:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            group-id: SENTINEL_GROUP
+            data-id: gateway-api-groups.json
+            data-type: json
+            rule-type: gw-api-group
+        gw-flow:
+          nacos:
+            server-addr: ${NACOS_ADDR:127.0.0.1:8848}
+            group-id: SENTINEL_GROUP
+            data-id: gateway-flow-rules.json
+            data-type: json
+            rule-type: gw-flow
+    gateway:
+      server:
+        webflux:
+          default-filters:
+            # 网关和下游都会写链路号响应头，只留一个
+            - DedupeResponseHeader=X-Trace-Id
+          routes:
+            - id: system
+              uri: lb://system
+              predicates:
+                - Path=/api/system/**
+              filters:
+                - StripPrefix=2
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+
+app:
+  gateway:
+    # 本地开发默认值；生产必须用环境变量覆盖，且与 system 的 app.security.gateway-sign-secret 一致
+    sign-secret: ${GATEWAY_SIGN_SECRET:local-dev-gateway-sign-secret-change-me}
+    idle-timeout: 2h
+    # 前面有几层可信反向代理：直连 0，前面一层 Nginx 为 1
+    trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:0}
+    whitelist:
+      - /api/system/auth/captcha
+      - /api/system/auth/login
+      - /api/system/auth/login/email
+      - /api/system/auth/email-code
+      - /api/system/auth/device/code
+      - /api/system/auth/device/token
+      - /api/system/oauth2/authorize
+      - /api/system/oauth2/token
+      - /api/system/oauth2/jwks
+      - /api/system/oauth2/introspect
+      - /api/system/oauth2/revoke
+      - /api/system/userinfo
+      - /api/system/.well-known/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

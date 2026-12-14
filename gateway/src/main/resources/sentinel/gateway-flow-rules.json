@@ -1,0 +1,6 @@
+[
+  { "resource": "auth-login", "resourceMode": 1, "count": 20, "intervalSec": 60, "paramItem": { "parseStrategy": 0 } },
+  { "resource": "auth-email-code", "resourceMode": 1, "count": 5, "intervalSec": 60, "paramItem": { "parseStrategy": 0 } },
+  { "resource": "auth-captcha", "resourceMode": 1, "count": 60, "intervalSec": 60, "paramItem": { "parseStrategy": 0 } },
+  { "resource": "system", "resourceMode": 0, "count": 500, "intervalSec": 1 }
+]

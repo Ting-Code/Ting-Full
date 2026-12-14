@@ -1,0 +1,17 @@
+[
+  {
+    "apiName": "auth-login",
+    "predicateItems": [
+      { "pattern": "/api/system/auth/login", "matchStrategy": 0 },
+      { "pattern": "/api/system/auth/login/email", "matchStrategy": 0 }
+    ]
+  },
+  {
+    "apiName": "auth-email-code",
+    "predicateItems": [{ "pattern": "/api/system/auth/email-code", "matchStrategy": 0 }]
+  },
+  {
+    "apiName": "auth-captcha",
+    "predicateItems": [{ "pattern": "/api/system/auth/captcha", "matchStrategy": 0 }]
+  }
+]

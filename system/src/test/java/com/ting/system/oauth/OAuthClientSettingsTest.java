@@ -14,6 +14,7 @@ class OAuthClientSettingsTest {
         OAuthProperties props = new OAuthProperties();
         RegisteredClient client = DemoRegisteredClients.demoApp(props);
 
+        assertThat(client.getId()).isEqualTo(DemoRegisteredClients.DEMO_ROW_ID);
         assertThat(client.getClientId()).isEqualTo(props.getDemoClientId());
         assertThat(client.getClientAuthenticationMethods()).containsExactly(ClientAuthenticationMethod.NONE);
         assertThat(client.getAuthorizationGrantTypes()).contains(AuthorizationGrantType.AUTHORIZATION_CODE);

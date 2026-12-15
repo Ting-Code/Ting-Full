@@ -53,6 +53,7 @@ public class TokenService {
         redis.expire(tokenKey, properties.getIdleTimeout());
         redis.opsForSet().add(userTokensKey, tokenHash);
         redis.expire(userTokensKey, properties.getMaxLifetime());
+        redis.opsForZSet().add(AuthConstants.REDIS_ONLINE, tokenHash, now);
         return token;
     }
 
@@ -69,11 +70,9 @@ public class TokenService {
     public void revoke(Long userId, String tokenHash) {
         redis.delete(AuthConstants.REDIS_TOKEN + tokenHash);
         redis.opsForSet().remove(AuthConstants.REDIS_USER_TOKENS + userId, tokenHash);
+        redis.opsForZSet().remove(AuthConstants.REDIS_ONLINE, tokenHash);
     }
 
-    /**
-     * 让某个用户的所有 Token 失效：禁用账号、改密码时用。
-     */
     /**
      * 删除该用户除当前会话外的全部 Token（自助改密后踢掉其他端）。
      */
@@ -89,6 +88,7 @@ public class TokenService {
             }
             redis.delete(AuthConstants.REDIS_TOKEN + hash);
             redis.opsForSet().remove(userTokensKey, hash);
+            redis.opsForZSet().remove(AuthConstants.REDIS_ONLINE, hash);
         }
     }
 
@@ -97,6 +97,7 @@ public class TokenService {
         Set<String> hashes = redis.opsForSet().members(userTokensKey);
         if (hashes != null && !hashes.isEmpty()) {
             redis.delete(hashes.stream().map(h -> AuthConstants.REDIS_TOKEN + h).toList());
+            redis.opsForZSet().remove(AuthConstants.REDIS_ONLINE, hashes.toArray());
         }
         redis.delete(userTokensKey);
     }

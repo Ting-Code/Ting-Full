@@ -8,15 +8,17 @@ import org.springframework.security.oauth2.server.authorization.settings.ClientS
 import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 
 import java.time.Duration;
-import java.util.UUID;
 
 final class DemoRegisteredClients {
+
+    /** JDBC 主键；稳定不变，避免每次启动插入新行 */
+    static final String DEMO_ROW_ID = "demo-app";
 
     private DemoRegisteredClients() {
     }
 
     static RegisteredClient demoApp(OAuthProperties props) {
-        return RegisteredClient.withId(UUID.randomUUID().toString())
+        return RegisteredClient.withId(DEMO_ROW_ID)
                 .clientId(props.getDemoClientId())
                 .clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)

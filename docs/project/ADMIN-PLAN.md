@@ -124,7 +124,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ## 8. 后续计划
 
-当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地，远程 compose 实跑仍等 Docker 主机。
+当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地。远程 compose 等用户提供线上云主机后再做（本机不装 Docker）。
 
 ### M5 个人中心与账号安全（已完成）
 
@@ -162,13 +162,13 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 2. 演示客户端：`demo-app`（公钥客户端，强制 PKCE，回调默认 `http://127.0.0.1:5174/callback`）。
 3. 未登录访问 `/oauth2/authorize` → 跳转前端登录，登录后整页回跳授权地址。
 4. 验收脚本：`node cli/oauth-pkce-demo.mjs`。
-5. RSA 密钥进程内生成，重启后旧 JWT 失效；生产应持久化 JWK，客户端改 JDBC。
+5. RSA JWK 存 oauth_jwk，客户端 / 授权记录用 JDBC（oauth2_registered_*）；首次启动自动写入 demo-app，重启后 JWT 仍可验签。
 
 
 ## 9. 已知限制
 
 - docker compose 尚未在远程实跑；本机不装 Docker。CI / 镜像参数 / Testcontainers IT 已就绪。
-- 在线用户列表是全量 SCAN Redis，适合后台规模；用户量大时改为按用户集合分页。
+- 在线用户：`auth:online` ZSET 索引 + `/online/page` 分页；按用户名时走用户 token 集合。进程升级后旧会话需重新登录才会进索引。
 - 未接 Sentinel 控制台，规则在 Nacos 控制台改。
 - 前端主包超过 500 KB（antd），可按需拆包。
 - `mvn test` 会打印一行 JVM 类共享警告，无害；加 `-Xshare:off` 能去掉但测试明显变慢。

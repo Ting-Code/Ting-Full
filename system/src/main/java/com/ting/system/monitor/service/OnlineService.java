@@ -1,20 +1,21 @@
 package com.ting.system.monitor.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.ting.common.core.auth.AuthConstants;
 import com.ting.common.core.exception.BizException;
+import com.ting.common.core.page.PageResult;
 import com.ting.common.core.result.ErrorCode;
 import com.ting.common.security.LoginUser;
 import com.ting.system.auth.service.TokenService;
 import com.ting.system.dept.entity.SysDept;
 import com.ting.system.dept.mapper.SysDeptMapper;
+import com.ting.system.monitor.dto.OnlinePageQuery;
 import com.ting.system.monitor.dto.OnlineSessionView;
 import com.ting.system.user.entity.SysUser;
 import com.ting.system.user.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisCallback;
-import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -26,6 +27,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -36,7 +38,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
- * 在线用户 = Redis 里还活着的 Token 会话。没有单独的在线表，踢人就是删会话。
+ * 在线用户 = Redis 里还活着的 Token 会话。索引在 {@link AuthConstants#REDIS_ONLINE}，
+ * 按用户集合或 ZSET 取哈希后再分页，不再对 {@code auth:token:*} 做全库 SCAN。
  */
 @Slf4j
 @Service
@@ -50,36 +53,48 @@ public class OnlineService {
     private final SysUserMapper userMapper;
     private final SysDeptMapper deptMapper;
 
-    public List<OnlineSessionView> list(String username, String ip, LoginUser viewer) {
-        List<String> keys = new ArrayList<>();
-        ScanOptions options = ScanOptions.scanOptions().match(AuthConstants.REDIS_TOKEN + "*").count(500).build();
-        try (Cursor<String> cursor = redis.scan(options)) {
-            cursor.forEachRemaining(keys::add);
+    public PageResult<OnlineSessionView> page(OnlinePageQuery query, LoginUser viewer) {
+        List<String> hashes = resolveTokenHashes(query.getUsername());
+        if (hashes.isEmpty()) {
+            return PageResult.empty(query);
         }
-        if (keys.isEmpty()) {
-            return List.of();
-        }
+
         List<Object> results = redis.executePipelined((RedisCallback<Object>) connection -> {
-            keys.forEach(key -> connection.hashCommands().hGetAll(key.getBytes(StandardCharsets.UTF_8)));
+            for (String hash : hashes) {
+                connection.hashCommands().hGetAll((AuthConstants.REDIS_TOKEN + hash).getBytes(StandardCharsets.UTF_8));
+            }
             return null;
         });
 
-        List<Map<String, String>> sessions = new ArrayList<>();
-        for (int i = 0; i < keys.size(); i++) {
-            Map<String, String> session = toStringMap(results.get(i));
-            if (StringUtils.hasText(session.get(AuthConstants.SESSION_USER_ID))) {
-                session.put("id", keys.get(i).substring(AuthConstants.REDIS_TOKEN.length()));
-                sessions.add(session);
-            }
-        }
+        String usernameFilter = StringUtils.hasText(query.getUsername())
+                ? query.getUsername().trim().toLowerCase(Locale.ROOT) : null;
+        String ipFilter = StringUtils.hasText(query.getIp()) ? query.getIp().trim() : null;
 
-        String usernameFilter = StringUtils.hasText(username) ? username.trim().toLowerCase(Locale.ROOT) : null;
-        String ipFilter = StringUtils.hasText(ip) ? ip.trim() : null;
-        sessions.removeIf(s -> (usernameFilter != null
-                && !s.getOrDefault(AuthConstants.SESSION_USERNAME, "").toLowerCase(Locale.ROOT).contains(usernameFilter))
-                || (ipFilter != null && !s.getOrDefault(AuthConstants.SESSION_IP, "").startsWith(ipFilter)));
+        List<Map<String, String>> sessions = new ArrayList<>();
+        List<String> stale = new ArrayList<>();
+        for (int i = 0; i < hashes.size(); i++) {
+            Map<String, String> session = toStringMap(results.get(i));
+            String hash = hashes.get(i);
+            if (!StringUtils.hasText(session.get(AuthConstants.SESSION_USER_ID))) {
+                stale.add(hash);
+                continue;
+            }
+            if (usernameFilter != null
+                    && !session.getOrDefault(AuthConstants.SESSION_USERNAME, "").toLowerCase(Locale.ROOT)
+                    .contains(usernameFilter)) {
+                continue;
+            }
+            if (ipFilter != null && !session.getOrDefault(AuthConstants.SESSION_IP, "").startsWith(ipFilter)) {
+                continue;
+            }
+            session.put("id", hash);
+            sessions.add(session);
+        }
+        if (!stale.isEmpty()) {
+            redis.opsForZSet().remove(AuthConstants.REDIS_ONLINE, stale.toArray());
+        }
         if (sessions.isEmpty()) {
-            return List.of();
+            return PageResult.empty(query);
         }
 
         Set<Long> userIds = sessions.stream()
@@ -92,11 +107,43 @@ public class OnlineService {
         Map<Long, String> deptNames = deptIds.isEmpty() ? Map.of() : deptMapper.selectByIds(deptIds).stream()
                 .collect(Collectors.toMap(SysDept::getId, SysDept::getName));
 
-        return sessions.stream()
+        List<OnlineSessionView> views = sessions.stream()
                 .filter(s -> visible(users.get(Long.valueOf(s.get(AuthConstants.SESSION_USER_ID))), viewer))
                 .map(s -> toView(s, users, deptNames, viewer))
                 .sorted(Comparator.comparing(OnlineSessionView::loginAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .toList();
+
+        long total = views.size();
+        int from = (int) Math.min((query.getPageNum() - 1) * query.getPageSize(), total);
+        int to = (int) Math.min(from + query.getPageSize(), total);
+        List<OnlineSessionView> page = from >= total ? List.of() : views.subList(from, to);
+        return new PageResult<>(page, total, query.getPageNum(), query.getPageSize());
+    }
+
+    /**
+     * 有用户名时先查用户再读各用户的 token 集合；否则读在线 ZSET（新到旧）。
+     */
+    private List<String> resolveTokenHashes(String username) {
+        if (StringUtils.hasText(username)) {
+            String keyword = username.trim();
+            List<SysUser> matched = userMapper.selectList(Wrappers.<SysUser>lambdaQuery()
+                    .like(SysUser::getUsername, keyword)
+                    .select(SysUser::getId)
+                    .last("LIMIT 500"));
+            if (matched.isEmpty()) {
+                return List.of();
+            }
+            Set<String> hashes = new LinkedHashSet<>();
+            for (SysUser user : matched) {
+                Set<String> members = redis.opsForSet().members(AuthConstants.REDIS_USER_TOKENS + user.getId());
+                if (members != null) {
+                    hashes.addAll(members);
+                }
+            }
+            return List.copyOf(hashes);
+        }
+        Set<String> online = redis.opsForZSet().reverseRange(AuthConstants.REDIS_ONLINE, 0, -1);
+        return online == null || online.isEmpty() ? List.of() : List.copyOf(online);
     }
 
     public void kick(String tokenHash, LoginUser operator) {

@@ -1,6 +1,6 @@
-﻿import { ReloadOutlined } from '@ant-design/icons';
-import { onlineApi, PERMS, type OnlineSession } from '@app/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ReloadOutlined } from '@ant-design/icons';
+import { onlineApi, PERMS, type OnlineQuery, type OnlineSession } from '@app/shared';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   App,
   Button,
@@ -18,7 +18,7 @@ import Auth from '../../../auth/Auth';
 import { formatDateTime } from '../../../lib/format';
 import { describeUserAgent } from '../../../lib/userAgent';
 
-type Filters = { username?: string; ip?: string };
+type Filters = Omit<OnlineQuery, 'pageNum' | 'pageSize'>;
 
 const QUERY_KEY = ['monitor', 'online'];
 
@@ -27,10 +27,12 @@ export default function OnlinePage() {
   const { message, modal } = App.useApp();
   const [searchForm] = Form.useForm<Filters>();
   const [filters, setFilters] = useState<Filters>({});
+  const [paging, setPaging] = useState({ pageNum: 1, pageSize: 10 });
 
   const { data, isFetching, refetch } = useQuery({
-    queryKey: [...QUERY_KEY, filters],
-    queryFn: () => onlineApi.list(filters),
+    queryKey: [...QUERY_KEY, filters, paging],
+    queryFn: () => onlineApi.page({ ...filters, ...paging }),
+    placeholderData: keepPreviousData,
   });
 
   const kick = useMutation({
@@ -106,7 +108,10 @@ export default function OnlinePage() {
       <Form
         form={searchForm}
         layout="inline"
-        onFinish={(values) => setFilters(values)}
+        onFinish={(values) => {
+          setFilters(values);
+          setPaging((p) => ({ ...p, pageNum: 1 }));
+        }}
         style={{ marginBottom: 16, rowGap: 8 }}
       >
         <Form.Item name="username" label="用户名">
@@ -124,6 +129,7 @@ export default function OnlinePage() {
               onClick={() => {
                 searchForm.resetFields();
                 setFilters({});
+                setPaging((p) => ({ ...p, pageNum: 1 }));
               }}
             >
               重置
@@ -141,9 +147,16 @@ export default function OnlinePage() {
         rowKey="id"
         loading={isFetching}
         columns={columns}
-        dataSource={data}
+        dataSource={data?.records}
         scroll={{ x: 1280 }}
-        pagination={{ showSizeChanger: true, showTotal: (total) => `共 ${total} 个会话` }}
+        pagination={{
+          current: paging.pageNum,
+          pageSize: paging.pageSize,
+          total: data?.total,
+          showSizeChanger: true,
+          showTotal: (total) => `共 ${total} 个会话`,
+          onChange: (pageNum, pageSize) => setPaging({ pageNum, pageSize }),
+        }}
       />
     </Card>
   );

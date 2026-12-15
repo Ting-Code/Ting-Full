@@ -24,6 +24,8 @@ public final class AuthConstants {
     public static final String REDIS_TOKEN = "auth:token:";
     /** Redis：用户 → 他的全部 Token 哈希（Set），踢人、禁用时一次删光 */
     public static final String REDIS_USER_TOKENS = "auth:user-tokens:";
+    /** Redis：在线会话索引（ZSET，member=tokenHash，score=loginAt），供分页，避免全库 SCAN */
+    public static final String REDIS_ONLINE = "auth:online";
     /** Redis：用户权限快照（JSON） */
     public static final String REDIS_PERMS = "auth:perms:";
     /** Redis：图形验证码答案 */

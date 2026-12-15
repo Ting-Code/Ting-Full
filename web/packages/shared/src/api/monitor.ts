@@ -22,9 +22,14 @@ export interface OnlineSession {
   current: boolean;
 }
 
+export interface OnlineQuery extends PageParams {
+  username?: string;
+  ip?: string;
+}
+
 export const onlineApi = {
-  list: (params?: { username?: string; ip?: string }) =>
-    http.get<OnlineSession[]>('/system/online', params),
+  page: (params: OnlineQuery) =>
+    http.get<PageResult<OnlineSession>>('/system/online/page', params),
   kick: (id: string) => http.delete<void>(`/system/online/${id}`),
 };
 

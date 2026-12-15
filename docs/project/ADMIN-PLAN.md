@@ -29,6 +29,7 @@
 | M5 | 个人中心、自助改密、绑邮箱、强制改密、scoped 部门树 |
 | M7 | 设备码登录、网页授权页、ting CLI |
 | M8 | OAuth2/OIDC 授权码+PKCE、demo-app、发现文档 |
+| M6 | CI、Dockerfile 镜像参数、Testcontainers IT（远程 compose 置后） |
 
 初始账号 `admin / admin123`（超级管理员），本地库里它的邮箱已设为 `admin@example.com`。
 
@@ -123,7 +124,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ## 8. 后续计划
 
-当前顺序：M5、M7、M8（授权码+PKCE）已完成；M6 等远程 Docker。
+当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地，远程 compose 实跑仍等 Docker 主机。
 
 ### M5 个人中心与账号安全（已完成）
 
@@ -136,14 +137,12 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 验收：改密后其他会话 401、当前会话可用；旧密码错 400；新管理员登录后只能看到改密页；邮箱验证码错 5 次作废；`mvn test` 新增 Service 单测。
 
-### M6 部署验证与 CI（置后：本机不装 Docker）
+### M6 部署验证与 CI（部分完成：远程 compose 置后）
 
-等用户提供远程 Docker 主机后再做 compose 实跑；在此之前以本机单元测试 + e2e 脚本为准，不阻塞 M5。
-
-1. 远程机按 `deploy/docker-compose.yml` 头部注释跑通：Nacos 3 镜像必填环境变量、健康检查 `/nacos/v3/admin/core/state/readiness`、服务启动顺序。跑不通就修，不改业务代码。
-2. 国内网络：Dockerfile 支持 build-arg 传 Maven 镜像和 npm registry。
-3. 集成测试：Testcontainers（MySQL、Redis）覆盖登录 → 访问 → 踢人 → 401；无 Docker 时自动跳过（本机可长期跳过）。
-4. CI（仓库托管在哪里先问用户）：后端 `mvn verify`，前端 `pnpm typecheck lint test build`。
+1. 远程机按 `deploy/docker-compose.yml` 头部注释跑通：Nacos 3 镜像必填环境变量、健康检查 `/nacos/v3/admin/core/state/readiness`、服务启动顺序。跑不通就修，不改业务代码。（**待远程 Docker 主机**）
+2. 国内网络：Dockerfile 支持 build-arg `MAVEN_MIRROR_URL` / `NPM_REGISTRY`；compose 与 `.env.example` 已接好。（**已完成**）
+3. 集成测试：`AuthSessionIT`（Testcontainers MySQL+Redis）覆盖登录 → `/auth/me` → 踢人 → Redis 会话删除；`@Testcontainers(disabledWithoutDocker = true)`，本机无 Docker 自动跳过。（**已完成**）
+4. CI：GitHub Actions `.github/workflows/ci.yml` — 后端 `mvn verify`，前端 `pnpm typecheck && lint && test && build`。（**已完成**）
 
 验收：远程 `docker compose up -d --build` 能登录；限流与登录日志 IP 为真实客户端；CI 绿。
 
@@ -168,7 +167,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ## 9. 已知限制
 
-- docker compose 尚未实跑；本机不装 Docker，等用户给远程地址再部署验证。
+- docker compose 尚未在远程实跑；本机不装 Docker。CI / 镜像参数 / Testcontainers IT 已就绪。
 - 在线用户列表是全量 SCAN Redis，适合后台规模；用户量大时改为按用户集合分页。
 - 未接 Sentinel 控制台，规则在 Nacos 控制台改。
 - 前端主包超过 500 KB（antd），可按需拆包。

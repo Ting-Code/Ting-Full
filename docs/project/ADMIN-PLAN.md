@@ -124,7 +124,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ## 8. 后续计划
 
-当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地。远程 compose 等用户提供线上云主机后再做（本机不装 Docker）。
+当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地。远程 compose 放到最后，等用户明确提起并提供线上云主机后再做（本机不装 Docker）。
 
 ### M5 个人中心与账号安全（已完成）
 
@@ -139,7 +139,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ### M6 部署验证与 CI（部分完成：远程 compose 置后）
 
-1. 远程机按 `deploy/docker-compose.yml` 头部注释跑通：Nacos 3 镜像必填环境变量、健康检查 `/nacos/v3/admin/core/state/readiness`、服务启动顺序。跑不通就修，不改业务代码。（**待远程 Docker 主机**）
+1. 远程机按 `deploy/docker-compose.yml` 头部注释跑通：Nacos 3 镜像必填环境变量、健康检查 `/nacos/v3/admin/core/state/readiness`、服务启动顺序。跑不通就修，不改业务代码。（**置后：用户提起再做**）
 2. 国内网络：Dockerfile 支持 build-arg `MAVEN_MIRROR_URL` / `NPM_REGISTRY`；compose 与 `.env.example` 已接好。（**已完成**）
 3. 集成测试：`AuthSessionIT`（Testcontainers MySQL+Redis）覆盖登录 → `/auth/me` → 踢人 → Redis 会话删除；`@Testcontainers(disabledWithoutDocker = true)`，本机无 Docker 自动跳过。（**已完成**）
 4. CI：GitHub Actions `.github/workflows/ci.yml` — 后端 `mvn verify`，前端 `pnpm typecheck && lint && test && build`。（**已完成**）

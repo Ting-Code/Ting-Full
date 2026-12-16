@@ -103,6 +103,32 @@ services:
       nacos:
         condition: service_healthy
 
+  doc:
+    build:
+      context: ..
+      dockerfile: deploy/java.Dockerfile
+      args:
+        MODULE: doc
+        MAVEN_MIRROR_URL: ${MAVEN_MIRROR_URL:-}
+    image: admin/doc:latest
+    restart: unless-stopped
+    environment:
+      NACOS_ADDR: nacos:8848
+      DB_HOST: mysql
+      DB_USERNAME: admin
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      GATEWAY_SIGN_SECRET: ${GATEWAY_SIGN_SECRET:?请在 .env 设置 GATEWAY_SIGN_SECRET}
+      TZ: Asia/Shanghai
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nacos:
+        condition: service_healthy
+
   gateway:
     build:
       context: ..

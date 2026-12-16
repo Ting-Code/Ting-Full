@@ -1,10 +1,20 @@
 import { authApi } from '@app/shared';
 import { useMutation } from '@tanstack/react-query';
 import { App, Button, Card, Form, Input, Typography } from 'antd';
+import { useEffect } from 'react';
+import { useSearchParams } from 'react-router';
 
 export default function DeviceAuthorizePage() {
   const { message } = App.useApp();
   const [form] = Form.useForm<{ userCode: string }>();
+  const [params] = useSearchParams();
+
+  useEffect(() => {
+    const code = (params.get('userCode') || params.get('code') || '').trim();
+    if (code) {
+      form.setFieldsValue({ userCode: code.toUpperCase() });
+    }
+  }, [params, form]);
 
   const authorize = useMutation({
     mutationFn: authApi.authorizeDevice,
@@ -21,7 +31,8 @@ export default function DeviceAuthorizePage() {
         设备授权
       </Typography.Title>
       <Typography.Paragraph type="secondary">
-        在命令行执行 <Typography.Text code>ting login</Typography.Text> 后，会显示一组设备码。把那组码输入下面完成登录授权。
+        命令行执行 <Typography.Text code>ting login</Typography.Text> 或未登录时调用 publish
+        等命令，会自动打开本页。确认后，CLI 才能以你的账号调用有权限的接口。
       </Typography.Paragraph>
       <Card>
         <Form

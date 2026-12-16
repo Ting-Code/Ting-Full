@@ -1,0 +1,7 @@
+# 本机密钥与运行产物，不提交
+.env
+.env.*
+!.env.example
+bin/
+*.exe
+ting-server

@@ -13,6 +13,7 @@ COPY pom.xml .
 COPY common common
 COPY gateway gateway
 COPY system system
+COPY doc doc
 RUN if [ -n "$MAVEN_MIRROR_URL" ]; then \
       mkdir -p /root/.m2 && \
       printf '%s\n' \

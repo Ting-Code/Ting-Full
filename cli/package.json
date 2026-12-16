@@ -9,5 +9,5 @@
   "engines": {
     "node": ">=20"
   },
-  "description": "企业管理后台命令行：设备码登录、whoami、logout"
+  "description": "ting CLI: browser login, docs, publish HTML public pages, agent read tools"
 }

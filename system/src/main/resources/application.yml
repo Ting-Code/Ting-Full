@@ -48,6 +48,8 @@ app:
       - /auth/email-code
       - /auth/device/code
       - /auth/device/token
+      - /auth/cli/authorize
+      - /auth/cli/token
       - /oauth2/token
       - /oauth2/jwks
       - /oauth2/introspect

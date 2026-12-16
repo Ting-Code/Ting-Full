@@ -1,0 +1,68 @@
+# 最小部署：MySQL + Redis + 本服务。Java 栈（Nacos/Gateway/多 JVM）不再需要。
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci --skip-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      MYSQL_DATABASE: ${DB_NAME:-admin}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${DB_PASSWORD:?set DB_PASSWORD in .env}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # 省内存：容器可再限
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 64mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 96m
+
+  server:
+    build:
+      context: ..
+      dockerfile: server-go/Dockerfile
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      HTTP_ADDR: ":8080"
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://127.0.0.1:8080}
+      LOGIN_URL: ${LOGIN_URL:-http://127.0.0.1:8080/login}
+      STATIC_DIR: /app/static
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-admin}
+      DB_USERNAME: root
+      DB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      DB_MAX_OPEN: 10
+      DB_MAX_IDLE: 5
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      GOMEMLIMIT: 128MiB
+      GOMAXPROCS: "2"
+      NODE_ID: "1"
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@localhost}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    mem_limit: 192m
+    restart: unless-stopped
+
+volumes:
+  mysql_data:

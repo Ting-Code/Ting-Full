@@ -106,6 +106,7 @@ common/common-mybatis   分页 Pages、审计字段、DataScopes
 common/common-security  GatewayAuthFilter、LoginUser、PermissionChecker(@perm)、CSRF
 gateway/                AuthGlobalFilter、ClientAddressFilter、Sentinel 配置与默认规则
 system/                 auth（登录、Token、权限、邮件）、user、role、menu、dept、monitor（在线、登录日志、操作日志）
+doc/                     文档工作台（归属校验、版本字段；Flyway 表 flyway_doc_history）
 system/src/main/resources/db/migration   V1 表结构、V2 初始数据、V3 登录日志、V4 操作日志
 web/packages/shared     http、类型、接口、权限码常量 PERMS
 web/apps/admin          页面在 src/pages/{component}/index.tsx
@@ -124,7 +125,7 @@ deploy/                 docker-compose.yml、java.Dockerfile、web.Dockerfile、
 
 ## 8. 后续计划
 
-当前顺序：M5、M7、M8 已完成；M6 中 CI / Dockerfile 镜像参数 / Testcontainers 已落地。远程 compose 放到最后，等用户明确提起并提供线上云主机后再做（本机不装 Docker）。
+当前顺序：后台里程碑已齐（M6 compose 置后）。**业务：** 文档工作台模块 `doc`（8083，`/api/doc/**`）已开干，先做 R4 只读+创建。
 
 ### M5 个人中心与账号安全（已完成）
 

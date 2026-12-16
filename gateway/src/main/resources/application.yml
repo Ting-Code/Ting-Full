@@ -47,6 +47,18 @@ spring:
                 - Path=/api/system/**
               filters:
                 - StripPrefix=2
+            - id: doc
+              uri: lb://doc
+              predicates:
+                - Path=/api/doc/**
+              filters:
+                - StripPrefix=2
+            - id: doc-public
+              uri: lb://doc
+              predicates:
+                - Path=/p/**
+              filters:
+                - RewritePath=/p/(?<slug>[^/]+), /public/$\{slug}
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
@@ -61,12 +73,15 @@ app:
     # 前面有几层可信反向代理：直连 0，前面一层 Nginx 为 1
     trusted-proxy-hops: ${TRUSTED_PROXY_HOPS:0}
     whitelist:
+      - /p/**
       - /api/system/auth/captcha
       - /api/system/auth/login
       - /api/system/auth/login/email
       - /api/system/auth/email-code
       - /api/system/auth/device/code
       - /api/system/auth/device/token
+      - /api/system/auth/cli/authorize
+      - /api/system/auth/cli/token
       - /api/system/oauth2/authorize
       - /api/system/oauth2/token
       - /api/system/oauth2/jwks

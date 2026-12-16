@@ -47,6 +47,9 @@ public final class AuthConstants {
     /** Redis：网页确认 user_code 失败次数 */
     public static final String REDIS_DEVICE_CONFIRM_FAIL = "auth:device:confirm-fail:";
 
+    /** CLI 浏览器登录一次性授权码 */
+    public static final String REDIS_CLI_CODE = "auth:cli-code:";
+
     /** 会话 Hash 里的字段 */
     public static final String SESSION_USER_ID = "userId";
     public static final String SESSION_USERNAME = "username";

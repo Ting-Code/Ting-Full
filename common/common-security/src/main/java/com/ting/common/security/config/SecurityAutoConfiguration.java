@@ -55,7 +55,7 @@ public class SecurityAutoConfiguration {
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
-                        // Bearer 不会被浏览器自动带上，没有 CSRF 风险；设备码轮询来自 CLI，无 Cookie
+                        // Bearer 不会被浏览器自动带上，没有 CSRF 风险；设备码/CLI 换票来自 CLI，无 Cookie
                         .ignoringRequestMatchers(request -> {
                             if (request.getHeader(HttpHeaders.AUTHORIZATION) != null) {
                                 return true;
@@ -63,6 +63,7 @@ public class SecurityAutoConfiguration {
                             String path = request.getRequestURI();
                             return "/auth/device/code".equals(path)
                                     || "/auth/device/token".equals(path)
+                                    || "/auth/cli/token".equals(path)
                                     || "/oauth2/token".equals(path)
                                     || "/oauth2/introspect".equals(path)
                                     || "/oauth2/revoke".equals(path);

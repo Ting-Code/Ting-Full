@@ -26,3 +26,11 @@ cli/node_modules/
 # 本机环境变量
 .env
 .env.local
+
+# 本机密钥 / CLI 凭据（勿提交）
+**/.env
+**/.env.local
+**/.env.*.local
+!.env.example
+!**/.env.example
+Temp/

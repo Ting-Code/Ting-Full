@@ -22,6 +22,7 @@
         <module>common</module>
         <module>gateway</module>
         <module>system</module>
+        <module>doc</module>
     </modules>
 
     <properties>

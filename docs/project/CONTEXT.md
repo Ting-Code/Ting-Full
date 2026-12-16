@@ -8,8 +8,8 @@
 **历史路线（已走完，笔记留作回炉）：** Java 660 → MySQL 332 → 提效 382 → Boot 474 → SCA 522 → 568 主链路 → 303。不做 641。
 **现行目的：** 见 `docs/project/AI时代能力细纲.md`。主目标是 AI 应用开发；鸿蒙只作备选；传统 Java 后端和算法/嵌入式不做转行目标。
 
-**当前：** 继续学 Java，不转 Golang。全纲已讲。实战仍停在 R1，不拉服务，对着代码判断三连结果。R2 的 SQL 第一稿用户自己写。R4 新建 ting-doc。
-**下一步：** R1 过关后依次 R2 SQL → R3 状态与幂等 → R4 单点登录与只读文档 → R5 按版本同步 → R6 Agent 与 CLI。面试整段在工作台演示之后。
+**当前：** 文档工作台进化为 HTML 页：slug 公开 `/p/{slug}`、编辑器预览、CLI `ting publish`。正文即完整 HTML。
+**下一步：** 巩固 HTML 发布验收；R6 propose 可与 HTML 正文共用。M6 远程 compose 置后。
 **模式：** 每一关必须用到上一关的结论。用户说不拉服务时，用代码和返回约定判断，不启动 Nacos 与三个 Java 进程。R1～R3 不再给订单加功能。终局是文档工作台：单点登录、按版本同步、Agent 只出计划、CLI 与接口同一身份。模型不直接改文档。
 **笔记结构：** 同一类语句一个 `###`（DCL / DDL / DML），细节用 `####`；不拆成「DDL · CREATE」「DML · SELECT」多个碎节。
 
@@ -53,6 +53,13 @@
 
 | 何时 | 决策 | 做法 |
 |------|------|------|
+| 2026-12-16 | 面试穿插实战 | 取消「关卡中不练面试怎么说」。每关：机制 → 挂常用名 → 用本关场景 1～3 句短答。整段 3 分钟项目口述仍在 R6 演示后。 |
+| 2026-12-16 | 面试高频词挂名 | 机制落地后必须补常用名。已补：`mysql` 乐观/悲观锁；`java` HashMap 冲突/红黑树/fail-fast；`sca` 缓存三连/分布式锁/令牌桶漏桶；`boot` IOC/Bean/循环依赖与 Cookie/CSRF/XSS；`面试303` 机制↔常用名表 |
+| 2026-12-16 | 业务开干 | 新建 `doc` 服务（8083）+ 网关路由 + CLI docs；旧订单链不再恢复。R4 归属验收替代 R1 订单三连 |
+| 2026-12-16 | R4 验收 | 单元 DocServiceTest 3/3；网关 E2E（登录/创建/列表/读/伪造头/越权403/未登录401）；CLI docs list/create 通过 |
+| 2026-12-16 | HTML 公开页 | 文档进化：slug + `/p/{slug}` + 预览 + `ting publish` |
+| 2026-12-16 | CLI 飞书登录闭环 | authorize/token + ting publish + /p/{slug}；说明见 cli/README.md |
+| 2026-12-16 | R5 验收 | PUT 版本锁 + 冲突；web 文档页；菜单 V7；CLI save；浏览器保存 version+1 |
 | 2026-12-11 | 不拉服务 | R1 不启动 Nacos 和网关、用户、订单服务。对着 `AuthGlobalFilter` 与 `requireOwned` 判断三连结果 |
 | 2026-12-11 | 继续 Java | 不转 Golang。实战仍是 R1→R6，仓库保持 Java。说「继续」时准备 R1 的服务和三连请求 |
 | 2026-12-11 | 计划对齐 | 从 R1 订单查单开始。每关 AI 准备服务与请求，用户判断结果；R2 的 SQL 第一稿用户自己写。文档工作台新建 ting-doc，不放进 ting-biz |
@@ -164,3 +171,7 @@
 | 2026-11-25 | G1.3 | 迭代优化 Prompt；笔记已更；下一 G1.4 总结 |
 | 2026-11-25 | G1.2 | 原则二 + 幻觉；笔记已更；下一 G1.3 迭代优化 |
 | 2026-11-25 | Agentic AI 资料 | origin 加入 Datawhale `agentic-ai`；插课 G3；G2 换 Datawhale llm-cookbook 必修二 |
+
+- CLI 登录默认飞书式本机回跳（ting login），备用 ting login --device。
+
+- Agent 用 CLI：以 cli/README.md 为准（登录 / publish / docs / agent 约定）。

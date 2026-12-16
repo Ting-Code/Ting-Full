@@ -14,6 +14,7 @@ import com.ting.system.auth.dto.LoginResponse;
 import com.ting.system.auth.dto.BindEmailRequest;
 import com.ting.system.auth.dto.DeviceAuthorizeRequest;
 import com.ting.system.auth.dto.DeviceCodeResponse;
+import com.ting.system.auth.dto.CliTokenRequest;
 import com.ting.system.auth.dto.DeviceTokenRequest;
 import com.ting.system.auth.dto.ChangePasswordRequest;
 import com.ting.system.auth.dto.MeResponse;
@@ -22,8 +23,10 @@ import com.ting.system.auth.dto.ProfileUpdateRequest;
 import com.ting.system.auth.service.AccountService;
 import com.ting.system.auth.service.AuthService;
 import com.ting.system.auth.service.CaptchaService;
+import com.ting.system.auth.service.CliBrowserAuthService;
 import com.ting.system.auth.service.DeviceAuthService;
 import com.ting.system.auth.service.EmailCodeService;
+import com.ting.system.oauth.OAuthProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -31,13 +34,16 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.time.Duration;
+import org.springframework.web.util.UriComponentsBuilder;
 
 @RestController
 @RequestMapping("/auth")
@@ -47,6 +53,8 @@ public class AuthController {
     private final AuthService authService;
     private final AccountService accountService;
     private final DeviceAuthService deviceAuthService;
+    private final CliBrowserAuthService cliBrowserAuthService;
+    private final OAuthProperties oauthProperties;
     private final CaptchaService captchaService;
     private final EmailCodeService emailCodeService;
     private final AuthProperties properties;
@@ -67,6 +75,45 @@ public class AuthController {
                                         HttpServletRequest httpRequest) {
         return R.ok(deviceAuthService.pollToken(
                 request.deviceCode(), ClientIp.of(httpRequest), httpRequest.getHeader(HttpHeaders.USER_AGENT)));
+    }
+
+
+    /**
+     * 飞书式 CLI 登录授权：已登录则发 code 跳回本机；未登录则跳前端登录页。
+     */
+    @GetMapping("/cli/authorize")
+    public void cliAuthorize(@RequestParam("redirect_uri") String redirectUri,
+                             @RequestParam("state") String state,
+                             HttpServletResponse httpResponse) throws IOException {
+        cliBrowserAuthService.assertLocalCallback(redirectUri);
+        var user = SecurityUtils.currentUser();
+        if (user.isEmpty()) {
+            String authorizeUrl = UriComponentsBuilder
+                    .fromUriString(oauthProperties.getIssuer() + "/auth/cli/authorize")
+                    .queryParam("redirect_uri", redirectUri)
+                    .queryParam("state", state)
+                    .encode()
+                    .build()
+                    .toUriString();
+            httpResponse.sendRedirect(cliBrowserAuthService.buildLoginRedirect(authorizeUrl));
+            return;
+        }
+        String code = cliBrowserAuthService.createCode(user.get(), state, redirectUri);
+        String callback = UriComponentsBuilder.fromUriString(redirectUri)
+                .queryParam("code", code)
+                .queryParam("state", state)
+                .build(true)
+                .toUriString();
+        httpResponse.sendRedirect(callback);
+    }
+
+    @PostMapping("/cli/token")
+    public R<LoginResponse> cliToken(@Valid @RequestBody CliTokenRequest request,
+                                     HttpServletRequest httpRequest) {
+        String token = cliBrowserAuthService.exchange(
+                request.code(), request.state(), request.redirectUri(),
+                ClientIp.of(httpRequest), httpRequest.getHeader(HttpHeaders.USER_AGENT));
+        return R.ok(new LoginResponse(token, properties.getMaxLifetime().toSeconds()));
     }
 
     @PostMapping("/device/authorize")

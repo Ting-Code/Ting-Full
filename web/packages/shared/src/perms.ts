@@ -37,6 +37,11 @@ export const PERMS = {
   operLog: {
     list: 'monitor:oper-log:list',
   },
+  doc: {
+    list: 'doc:doc:list',
+    create: 'doc:doc:create',
+    update: 'doc:doc:update',
+  },
 } as const;
 
 /** 超级管理员的权限码是 *，拥有全部权限 */

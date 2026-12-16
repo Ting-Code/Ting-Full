@@ -1017,6 +1017,8 @@ for (Map.Entry<String, Integer> e : score.entrySet()) {
 
 工作默认用 `HashMap`；`TreeMap` 按 key 排序，认名字即可。
 
+> 补（面试高频名）：`HashMap` 靠 hash 定位桶；**哈希冲突**后同一桶里挂结点（短链 / 树化）。JDK 8 冲突严重时链表会转成**红黑树**（认名字：查询从 O(n) 压到 O(log n)）。遍历中结构性修改常触发 **fail-fast**（`ConcurrentModificationException`），表示「迭代时别边改边遍」，不是分布式安全。多线程写共享 Map 用 `ConcurrentHashMap`，不要共享普通 `HashMap`。
+
 ### 14.4 泛型 ★★★★
 
 `<…>` 限定类型，编译期就能拦住放错：

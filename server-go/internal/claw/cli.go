@@ -73,23 +73,33 @@ func (c *larkCLI) Run(ctx context.Context, args []string) (string, error) {
 
 // filterCLIEnv 只保留基础环境与显式的应用凭据变量，避免带上用户 shell 里的个人 token。
 func filterCLIEnv(env []string) []string {
-	base := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/var/empty", "LANG=C.UTF-8"}
-	allow := map[string]struct{}{
-		"LARK_CLI_CONFIG":   {},
-		"LARK_APP_ID":       {},
-		"LARK_APP_SECRET":   {},
-		"FEISHU_APP_ID":     {},
-		"FEISHU_APP_SECRET": {},
-	}
+	// HOME 用 /tmp：服务器上没有 /var/empty，且 CLI 可能要写临时文件。
+	// PrivateTmp 下 /tmp 是服务自己的可写目录。
+	base := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8", "LARKSUITE_CLI_CONFIG_DIR=/tmp/lark-cli"}
+	var appID, appSecret string
 	for _, kv := range env {
 		eq := strings.IndexByte(kv, '=')
 		if eq <= 0 {
 			continue
 		}
-		key := kv[:eq]
-		if _, ok := allow[key]; ok {
-			base = append(base, kv)
+		key, val := kv[:eq], kv[eq+1:]
+		switch key {
+		case "FEISHU_APP_ID", "LARK_APP_ID", "LARKSUITE_CLI_APP_ID":
+			if appID == "" && val != "" {
+				appID = val
+			}
+		case "FEISHU_APP_SECRET", "LARK_APP_SECRET", "LARKSUITE_CLI_APP_SECRET":
+			if appSecret == "" && val != "" {
+				appSecret = val
+			}
 		}
+	}
+	// lark-cli 只认 LARKSUITE_CLI_APP_ID / LARKSUITE_CLI_APP_SECRET 作为机器人凭据。
+	if appID != "" {
+		base = append(base, "LARKSUITE_CLI_APP_ID="+appID)
+	}
+	if appSecret != "" {
+		base = append(base, "LARKSUITE_CLI_APP_SECRET="+appSecret)
 	}
 	return base
 }

@@ -24,11 +24,12 @@ const (
 	maxPromptRunes = 2000
 )
 
-// Config 只从环境变量来。空的主人 open_id 表示谁都不允许，不会变成全员开放。
+// Config 只从环境变量来。主人与附加名单都空时谁都不允许，不会变成全员开放。
 type Config struct {
 	FeishuAppID     string
 	FeishuAppSecret string
 	OwnerOpenID     string
+	AllowedOpenIDs  []string
 	Domain          string
 
 	ModelBaseURL   string
@@ -73,6 +74,12 @@ func Load() (Config, error) {
 	}
 	if c.OwnerOpenID != "" && !isOpenID(c.OwnerOpenID) {
 		fail("FEISHU_OWNER_OPEN_ID 必须是 open_id（ou_ 开头），不是 user_id 或 union_id")
+	}
+	allowed, err := parseOpenIDList(os.Getenv("FEISHU_ALLOWED_OPEN_IDS"))
+	if err != nil {
+		fail("FEISHU_ALLOWED_OPEN_IDS %s", err.Error())
+	} else {
+		c.AllowedOpenIDs = allowed
 	}
 
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("FEISHU_DOMAIN"))) {
@@ -135,12 +142,61 @@ func Load() (Config, error) {
 	return c, nil
 }
 
-// Allows 只有完全相等的主人 open_id 才通过。空配置匹配不上任何人。
+// Allows 接受主人，或 FEISHU_ALLOWED_OPEN_IDS 里的 open_id。两边都空时匹配不上任何人。
 func (c Config) Allows(openID string) bool {
-	if c.OwnerOpenID == "" || openID == "" {
+	if openID == "" {
 		return false
 	}
-	return openID == c.OwnerOpenID
+	if c.OwnerOpenID != "" && openID == c.OwnerOpenID {
+		return true
+	}
+	for _, id := range c.AllowedOpenIDs {
+		if id == openID {
+			return true
+		}
+	}
+	return false
+}
+
+// AllowedCount 是去重后的允许人数。
+func (c Config) AllowedCount() int {
+	seen := make(map[string]struct{}, 1+len(c.AllowedOpenIDs))
+	if c.OwnerOpenID != "" {
+		seen[c.OwnerOpenID] = struct{}{}
+	}
+	for _, id := range c.AllowedOpenIDs {
+		if id != "" {
+			seen[id] = struct{}{}
+		}
+	}
+	return len(seen)
+}
+
+func parseOpenIDList(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '，' || r == '\n'
+	})
+	seen := make(map[string]struct{}, len(parts))
+	ids := make([]string, 0, len(parts))
+	for _, part := range parts {
+		id := strings.TrimSpace(part)
+		if id == "" {
+			continue
+		}
+		if !isOpenID(id) {
+			return nil, fmt.Errorf("每一项都必须是 open_id（ou_ 开头）")
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // Redact 去掉日志里的凭据。
@@ -164,6 +220,7 @@ func (c Config) LogArgs() []any {
 		"domain", c.Domain,
 		"app_id", c.FeishuAppID,
 		"owner_set", c.OwnerOpenID != "",
+		"allowed", c.AllowedCount(),
 		"model_host", host,
 		"model", c.ModelName,
 	}

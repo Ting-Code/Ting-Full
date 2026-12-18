@@ -14,8 +14,8 @@ func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if log == nil {
 		log = slog.Default()
 	}
-	if cfg.OwnerOpenID == "" {
-		log.Warn("未配置 FEISHU_OWNER_OPEN_ID，所有消息都会忽略")
+	if cfg.AllowedCount() == 0 {
+		log.Warn("未配置允许的 open_id，所有消息都会忽略")
 	}
 	log.Info("claw 启动", cfg.LogArgs()...)
 

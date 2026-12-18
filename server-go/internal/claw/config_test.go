@@ -11,6 +11,7 @@ func validEnv(t *testing.T) {
 	t.Setenv("FEISHU_APP_ID", "cli_a1b2c3d4e5")
 	t.Setenv("FEISHU_APP_SECRET", "test_app_secret_value")
 	t.Setenv("FEISHU_OWNER_OPEN_ID", "ou_abc123")
+	t.Setenv("FEISHU_ALLOWED_OPEN_IDS", "")
 	t.Setenv("FEISHU_DOMAIN", "feishu")
 	t.Setenv("MODEL_BASE_URL", "https://api.example.com/v1")
 	t.Setenv("MODEL_API_KEY", "test_model_key")
@@ -68,6 +69,49 @@ func TestLoadRejectsBadOwnerAndPlainHTTP(t *testing.T) {
 	_, err := Load()
 	if err == nil || !strings.Contains(err.Error(), "MODEL_API_KEY") || strings.Contains(err.Error(), "test_app_secret_value") {
 		t.Fatalf("missing key: %v", err)
+	}
+}
+
+func TestAllowedOpenIDsExtendOwner(t *testing.T) {
+	validEnv(t)
+	t.Setenv("FEISHU_ALLOWED_OPEN_IDS", "ou_partner01, ou_partner02，ou_abc123")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Allows("ou_abc123") || !cfg.Allows("ou_partner01") || !cfg.Allows("ou_partner02") {
+		t.Fatalf("allowlist %+v", cfg.AllowedOpenIDs)
+	}
+	if cfg.Allows("ou_stranger") || cfg.AllowedCount() != 3 {
+		t.Fatalf("count %d", cfg.AllowedCount())
+	}
+
+	validEnv(t)
+	t.Setenv("FEISHU_OWNER_OPEN_ID", "")
+	t.Setenv("FEISHU_ALLOWED_OPEN_IDS", "ou_onlyone1")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Allows("ou_onlyone1") || cfg.Allows("ou_abc123") || cfg.AllowedCount() != 1 {
+		t.Fatal("list without owner should allow only the listed id")
+	}
+
+	validEnv(t)
+	t.Setenv("FEISHU_OWNER_OPEN_ID", "")
+	t.Setenv("FEISHU_ALLOWED_OPEN_IDS", " , ， ")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Allows("ou_onlyone1") || cfg.AllowedCount() != 0 {
+		t.Fatal("blank list must allow nobody")
+	}
+
+	validEnv(t)
+	t.Setenv("FEISHU_ALLOWED_OPEN_IDS", "on_unionid")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "FEISHU_ALLOWED_OPEN_IDS") {
+		t.Fatalf("bad list: %v", err)
 	}
 }
 

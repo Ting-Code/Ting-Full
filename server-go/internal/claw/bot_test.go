@@ -53,16 +53,11 @@ func (f *fakeModel) callCount() int {
 type fakeReply struct {
 	mu    sync.Mutex
 	texts []string
+	outs  []outbound
 }
 
-func (f *fakeReply) ReplyText(context.Context, string, string) error {
+func (f *fakeReply) ReplyText(context.Context, outbound) error {
 	return nil
-}
-
-func (f *fakeReply) record(text string) {
-	f.mu.Lock()
-	f.texts = append(f.texts, text)
-	f.mu.Unlock()
 }
 
 func (f *fakeReply) snapshot() []string {
@@ -75,9 +70,20 @@ func (f *fakeReply) snapshot() []string {
 
 type recordingReply struct{ fakeReply }
 
-func (f *recordingReply) ReplyText(_ context.Context, _ string, text string) error {
-	f.record(text)
+func (f *recordingReply) ReplyText(_ context.Context, to outbound) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.texts = append(f.texts, to.Text)
+	f.outs = append(f.outs, to)
 	return nil
+}
+
+func (f *fakeReply) deliveries() []outbound {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]outbound, len(f.outs))
+	copy(out, f.outs)
+	return out
 }
 
 func TestOwnerMessageReachesModel(t *testing.T) {
@@ -192,6 +198,47 @@ func TestDuplicateAndFailures(t *testing.T) {
 	}
 }
 
+func TestGroupMentionFromAllowedPerson(t *testing.T) {
+	model := &fakeModel{text: "群里回复"}
+	reply := &recordingReply{}
+	cfg := Config{OwnerOpenID: "ou_owner", AllowedOpenIDs: []string{"ou_partner"}}
+	bot := New(context.Background(), cfg, discardLog(), model, reply)
+
+	group := withChat(msgEvent("ou_partner", "user", "om_g1", "text", `{"text":"@_user_1 在吗"}`), "group", "oc_group1")
+	stranger := withChat(msgEvent("ou_stranger", "user", "om_g2", "text", `{"text":"@_user_1 我也问"}`), "group", "oc_group1")
+	owner := msgEvent("ou_owner", "user", "om_p1", "text", `{"text":"私聊"}`)
+	for _, ev := range []*larkim.P2MessageReceiveV1{group, stranger, owner} {
+		if err := bot.OnMessage(context.Background(), ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bot.Wait()
+	if model.callCount() != 2 {
+		t.Fatalf("calls %d", model.callCount())
+	}
+	var sawGroup, sawP2P bool
+	for _, to := range reply.deliveries() {
+		switch to.ChatType {
+		case "group":
+			sawGroup = to.ChatID == "oc_group1" && to.Text == "群里回复" && postToChat(to.ChatType, to.ChatID)
+		case "p2p":
+			sawP2P = to.Text == "群里回复" && !postToChat(to.ChatType, to.ChatID)
+		}
+	}
+	if !sawGroup || !sawP2P {
+		t.Fatalf("deliveries %#v", reply.deliveries())
+	}
+}
+
+func TestPostToChatOnlyForGroup(t *testing.T) {
+	if !postToChat("group", "oc_1") {
+		t.Fatal("group with chat id should post into the chat")
+	}
+	if postToChat("p2p", "oc_1") || postToChat("group", "") || postToChat("", "oc_1") {
+		t.Fatal("private chat and missing chat id stay on the reply API")
+	}
+}
+
 func TestTextContentIsJSON(t *testing.T) {
 	raw, err := textContent("a\"b\n")
 	if err != nil {
@@ -226,6 +273,12 @@ func msgEvent(openID, senderType, messageID, messageType, content string) *larki
 }
 
 func strPtr(s string) *string { return &s }
+
+func withChat(ev *larkim.P2MessageReceiveV1, chatType, chatID string) *larkim.P2MessageReceiveV1 {
+	ev.Event.Message.ChatType = &chatType
+	ev.Event.Message.ChatId = &chatID
+	return ev
+}
 
 func discardLog() *slog.Logger {
 	return slog.New(slog.NewTextHandler(ioDiscard{}, &slog.HandlerOptions{Level: slog.LevelError + 1}))

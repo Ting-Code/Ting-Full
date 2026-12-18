@@ -23,7 +23,14 @@ type fakeModel struct {
 	block   <-chan struct{}
 }
 
-func (f *fakeModel) Complete(ctx context.Context, userText string) (string, error) {
+func (f *fakeModel) Complete(ctx context.Context, messages []chatMessage, _ bool) (turnResult, error) {
+	userText := ""
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role == "user" {
+			userText = messages[i].Content
+			break
+		}
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, userText)
 	text, err := f.text, f.err
@@ -38,10 +45,34 @@ func (f *fakeModel) Complete(ctx context.Context, userText string) (string, erro
 		select {
 		case <-f.block:
 		case <-ctx.Done():
-			return "", ctx.Err()
+			return turnResult{}, ctx.Err()
 		}
 	}
-	return text, err
+	if err != nil {
+		return turnResult{}, err
+	}
+	return turnResult{Content: text}, nil
+}
+
+type scriptedModel struct {
+	mu    sync.Mutex
+	turns []turnResult
+	err   error
+	i     int
+}
+
+func (s *scriptedModel) Complete(context.Context, []chatMessage, bool) (turnResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err != nil {
+		return turnResult{}, s.err
+	}
+	if s.i >= len(s.turns) {
+		return turnResult{Content: "（测试无更多回合）"}, nil
+	}
+	tr := s.turns[s.i]
+	s.i++
+	return tr, nil
 }
 
 func (f *fakeModel) callCount() int {

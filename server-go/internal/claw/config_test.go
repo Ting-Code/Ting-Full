@@ -20,6 +20,9 @@ func validEnv(t *testing.T) {
 	t.Setenv("MODEL_MAX_TOKENS", "")
 	t.Setenv("MODEL_SYSTEM_PROMPT", "")
 	t.Setenv("LOG_LEVEL", "")
+	t.Setenv("LARK_CLI_PATH", "")
+	t.Setenv("LARK_CLI_TIMEOUT", "")
+	t.Setenv("TOOL_MAX_ROUNDS", "")
 }
 
 func TestLoadRequiresModelAndKeepsOwnerClosed(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// Model 调用 OpenAI 兼容的 /chat/completions。请求里没有 tools。
+// Model 调用 OpenAI 兼容的 /chat/completions，可带 tools。
 type Model struct {
 	cfg    Config
 	url    string
@@ -83,40 +83,66 @@ func loopback(host string) bool {
 }
 
 type chatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []chatMessage `json:"messages"`
-	MaxTokens int           `json:"max_tokens,omitempty"`
+	Model      string        `json:"model"`
+	Messages   []chatMessage `json:"messages"`
+	MaxTokens  int           `json:"max_tokens,omitempty"`
+	Tools      []toolDef     `json:"tools,omitempty"`
+	ToolChoice string        `json:"tool_choice,omitempty"`
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string     `json:"role"`
+	Content    string     `json:"content,omitempty"`
+	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+type toolCall struct {
+	ID       string     `json:"id"`
+	Type     string     `json:"type"`
+	Function toolCallFn `json:"function"`
+}
+
+type toolCallFn struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
 }
 
 type chatResponse struct {
 	Choices []struct {
 		Message struct {
-			Content json.RawMessage `json:"content"`
+			Content   json.RawMessage `json:"content"`
+			ToolCalls []toolCall      `json:"tool_calls"`
 		} `json:"message"`
 	} `json:"choices"`
 }
 
-// Complete 把这一条用户文字发给模型，只取返回的文本。
-func (m *Model) Complete(ctx context.Context, userText string) (string, error) {
-	payload, err := json.Marshal(chatRequest{
-		Model: m.cfg.ModelName,
-		Messages: []chatMessage{
-			{Role: "system", Content: m.cfg.SystemPrompt},
-			{Role: "user", Content: userText},
-		},
+type turnResult struct {
+	Content   string
+	ToolCalls []toolCall
+}
+
+// Complete 发送整段消息列表，可选附带 tools。
+func (m *Model) Complete(ctx context.Context, messages []chatMessage, withTools bool) (turnResult, error) {
+	if len(messages) == 0 {
+		return turnResult{}, errors.New("消息为空")
+	}
+	reqBody := chatRequest{
+		Model:     m.cfg.ModelName,
+		Messages:  messages,
 		MaxTokens: m.cfg.ModelMaxTokens,
-	})
+	}
+	if withTools {
+		reqBody.Tools = toolDefinitions()
+		reqBody.ToolChoice = "auto"
+	}
+	payload, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", errors.New("模型请求无法编码")
+		return turnResult{}, errors.New("模型请求无法编码")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.url, bytes.NewReader(payload))
 	if err != nil {
-		return "", errors.New("模型请求无法创建")
+		return turnResult{}, errors.New("模型请求无法创建")
 	}
 	req.Header.Set("Authorization", "Bearer "+m.cfg.ModelAPIKey)
 	req.Header.Set("Content-Type", "application/json")
@@ -125,33 +151,55 @@ func (m *Model) Complete(ctx context.Context, userText string) (string, error) {
 	resp, err := m.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return turnResult{}, ctx.Err()
 		}
-		return "", errors.New("模型请求失败")
+		return turnResult{}, errors.New("模型请求失败")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
 	if err != nil {
-		return "", errors.New("模型响应读取失败")
+		return turnResult{}, errors.New("模型响应读取失败")
 	}
 	if len(body) > 1<<20 {
-		return "", errors.New("模型响应过大")
+		return turnResult{}, errors.New("模型响应过大")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("模型接口返回 %d", resp.StatusCode)
+		return turnResult{}, fmt.Errorf("模型接口返回 %d", resp.StatusCode)
 	}
 	var parsed chatResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return "", errors.New("模型接口返回的不是文本结果")
+		return turnResult{}, errors.New("模型接口返回的不是文本结果")
 	}
 	if len(parsed.Choices) == 0 {
-		return "", nil
+		return turnResult{}, nil
 	}
-	text, err := decodeContent(parsed.Choices[0].Message.Content)
+	msg := parsed.Choices[0].Message
+	text, err := decodeContent(msg.Content)
 	if err != nil {
-		return "", err
+		return turnResult{}, err
 	}
-	return text, nil
+	calls := sanitizeToolCalls(msg.ToolCalls)
+	return turnResult{Content: text, ToolCalls: calls}, nil
+}
+
+func sanitizeToolCalls(calls []toolCall) []toolCall {
+	if len(calls) == 0 {
+		return nil
+	}
+	out := make([]toolCall, 0, len(calls))
+	for _, c := range calls {
+		if c.Type == "" {
+			c.Type = "function"
+		}
+		if c.Type != "function" || c.Function.Name == "" {
+			continue
+		}
+		if c.ID == "" {
+			c.ID = "call_missing"
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func decodeContent(raw json.RawMessage) (string, error) {

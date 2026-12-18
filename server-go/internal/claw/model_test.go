@@ -38,12 +38,12 @@ func TestCompleteSendsChatWithoutTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := m.Complete(context.Background(), "hello")
+	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "system", Content: "只回答"}, {Role: "user", Content: "hello"}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if text != "你好" {
-		t.Fatalf("text %q", text)
+	if turn.Content != "你好" {
+		t.Fatalf("text %q", turn.Content)
 	}
 	if gotAuth != "Bearer test-model-key" {
 		t.Fatalf("auth %q", gotAuth)
@@ -81,7 +81,7 @@ func TestCompleteHidesUpstreamBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Complete(context.Background(), "hello")
+	_, err = m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "hello"}}, false)
 	if err == nil || strings.Contains(err.Error(), "leaked-model-key") {
 		t.Fatalf("err %v", err)
 	}
@@ -101,9 +101,9 @@ func TestCompleteReadsTextParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, err := m.Complete(context.Background(), "q")
-	if err != nil || text != "甲" {
-		t.Fatalf("%q %v", text, err)
+	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "q"}}, false)
+	if err != nil || turn.Content != "甲" {
+		t.Fatalf("%q %v", turn.Content, err)
 	}
 }
 
@@ -114,5 +114,51 @@ func TestChatURLRejectsSecretsInURL(t *testing.T) {
 	got, err := chatCompletionsURL("https://api.example.com/v1/chat/completions")
 	if err != nil || got != "https://api.example.com/v1/chat/completions" {
 		t.Fatalf("%s %v", got, err)
+	}
+}
+
+func TestCompleteSendsToolsWhenRequested(t *testing.T) {
+	var gotBody []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var err error
+		gotBody, err = io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"run_lark_cli","arguments":"{\"args\":[\"im\",\"+chat-list\"]}"}}]}}]}`)
+	}))
+	defer srv.Close()
+
+	m, err := NewModel(Config{
+		ModelBaseURL:   srv.URL + "/v1",
+		ModelAPIKey:    "k",
+		ModelName:      "demo",
+		ModelTimeout:   5 * time.Second,
+		ModelMaxTokens: 128,
+		SystemPrompt:   "sys",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := m.Complete(context.Background(), []chatMessage{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "列出我的群"},
+	}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(turn.ToolCalls) != 1 || turn.ToolCalls[0].Function.Name != toolNameRunLarkCLI {
+		t.Fatalf("%#v", turn)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(gotBody, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["tools"]; !ok {
+		t.Fatalf("tools missing: %s", gotBody)
+	}
+	if raw["tool_choice"] != "auto" {
+		t.Fatalf("tool_choice %#v", raw["tool_choice"])
 	}
 }

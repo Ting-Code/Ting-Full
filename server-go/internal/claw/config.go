@@ -1,5 +1,5 @@
-// Package claw 是独立进程：用飞书官方长连接收主人的文字，交给外部模型，再回复到飞书。
-// 不执行命令，不读写任意文件，不提供工具调用。ting-server 不会启动它，也不读取这里的环境变量。
+// Package claw 是独立进程：用飞书官方长连接收允许名单里的文字，交给外部模型，
+// 模型可通过受控的飞书 CLI 工具查询或（经确认后）发消息。ting-server 不会启动它。
 package claw
 
 import (
@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -17,11 +18,18 @@ import (
 const (
 	defaultModelTimeout   = 45 * time.Second
 	defaultModelMaxTokens = 1024
-	defaultSystemPrompt   = "你是主人的私人助手。只根据这一条消息回答。你不能执行命令、不能读写文件、不能调用工具；不要假装做了这些事。"
+	defaultCLITimeout     = 30 * time.Second
+	defaultLarkCLIPath    = "/opt/ting-claw/lark-cli"
+	defaultSystemPrompt   = "你是主人的私人飞书助手 Ting云bot。" +
+		"需要查飞书或发飞书消息时，调用工具 run_lark_cli，并按工具说明选择准确的 lark-cli 参数。" +
+		"读消息、列群与成员、读文档/知识库、看日历可以直接调用。" +
+		"发消息只会进入确认流程，不要假装已经发出。" +
+		"删除、改权限、裸 api 做不到；没有工具返回前，不要声称执行了命令。" +
+		"用中文简要回答；不确定时先用工具查，再根据结果回答。"
 
 	maxInputRunes  = 8000
 	maxReplyRunes  = 4000
-	maxPromptRunes = 2000
+	maxPromptRunes = 4000
 )
 
 // Config 只从环境变量来。主人与附加名单都空时谁都不允许，不会变成全员开放。
@@ -38,6 +46,10 @@ type Config struct {
 	ModelTimeout   time.Duration
 	ModelMaxTokens int
 	SystemPrompt   string
+
+	LarkCLIPath   string
+	CLITimeout    time.Duration
+	ToolMaxRounds int
 
 	LogLevel slog.Level
 }
@@ -59,6 +71,9 @@ func Load() (Config, error) {
 		SystemPrompt:    strings.TrimSpace(os.Getenv("MODEL_SYSTEM_PROMPT")),
 		ModelTimeout:    defaultModelTimeout,
 		ModelMaxTokens:  defaultModelMaxTokens,
+		LarkCLIPath:     defaultLarkCLIPath,
+		CLITimeout:      defaultCLITimeout,
+		ToolMaxRounds:   defaultMaxRounds,
 		LogLevel:        slog.LevelInfo,
 	}
 
@@ -130,6 +145,35 @@ func Load() (Config, error) {
 	} else if len([]rune(c.SystemPrompt)) > maxPromptRunes {
 		fail("MODEL_SYSTEM_PROMPT 最长 %d 字", maxPromptRunes)
 	}
+	if v := strings.TrimSpace(os.Getenv("LARK_CLI_PATH")); v != "" {
+		if !filepath.IsAbs(v) {
+			fail("LARK_CLI_PATH 必须是绝对路径")
+		} else if strings.Contains(v, "..") {
+			fail("LARK_CLI_PATH 不合法")
+		} else {
+			c.LarkCLIPath = v
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("LARK_CLI_TIMEOUT")); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			fail("LARK_CLI_TIMEOUT %s", err.Error())
+		} else if d < 3*time.Second || d > 2*time.Minute {
+			fail("LARK_CLI_TIMEOUT 必须在 3s 到 2m 之间")
+		} else {
+			c.CLITimeout = d
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("TOOL_MAX_ROUNDS")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			fail("TOOL_MAX_ROUNDS %s", err.Error())
+		} else if n < 1 || n > 8 {
+			fail("TOOL_MAX_ROUNDS 必须在 1 到 8 之间")
+		} else {
+			c.ToolMaxRounds = n
+		}
+	}
 	if v := strings.TrimSpace(os.Getenv("LOG_LEVEL")); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			fail("LOG_LEVEL %s", err.Error())
@@ -140,6 +184,11 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("配置错误：%s", strings.Join(errs, "；"))
 	}
 	return c, nil
+}
+
+// ToolsEnabled 为真时模型请求会带上飞书 CLI 工具。
+func (c Config) ToolsEnabled() bool {
+	return strings.TrimSpace(c.LarkCLIPath) != ""
 }
 
 // Allows 接受主人，或 FEISHU_ALLOWED_OPEN_IDS 里的 open_id。两边都空时匹配不上任何人。
@@ -223,6 +272,8 @@ func (c Config) LogArgs() []any {
 		"allowed", c.AllowedCount(),
 		"model_host", host,
 		"model", c.ModelName,
+		"lark_cli", c.LarkCLIPath != "",
+		"tool_rounds", c.ToolMaxRounds,
 	}
 }
 

@@ -71,13 +71,14 @@ func (c *larkCLI) Run(ctx context.Context, args []string) (string, error) {
 	return out, nil
 }
 
-// filterCLIEnv 只保留基础环境与显式的应用凭据变量，避免带上用户 shell 里的个人 token。
+// filterCLIEnv 只给飞书 CLI 传基础环境与配置目录，避免带上服务进程里的其他密钥。
+// 不要传 LARKSUITE_CLI_APP_ID / LARKSUITE_CLI_APP_SECRET：一旦设置这两个环境变量，
+// lark-cli 会改用环境凭据而忽略配置目录里 config init 保存的密钥，真实接口调用会返回
+// authentication / token_missing（"no access token available for bot"）。
+// 机器人密钥必须先用 config init 存进 /opt/ting-claw/lark-home（该目录在重启后仍保留）。
 func filterCLIEnv(env []string) []string {
-	// 机器人密钥要先用 config init 存进配置目录。只设环境变量时 CLI 拿不到 tenant token。
-	// 目录放在 /opt/ting-claw/lark-home，避免 PrivateTmp 在重启后丢掉。
 	home := "/opt/ting-claw/lark-home"
 	configDir := "/opt/ting-claw/lark-home"
-	var appID, appSecret string
 	for _, kv := range env {
 		eq := strings.IndexByte(kv, '=')
 		if eq <= 0 {
@@ -93,25 +94,9 @@ func filterCLIEnv(env []string) []string {
 			if val != "" {
 				configDir = val
 			}
-		case "FEISHU_APP_ID", "LARK_APP_ID", "LARKSUITE_CLI_APP_ID":
-			if appID == "" && val != "" {
-				appID = val
-			}
-		case "FEISHU_APP_SECRET", "LARK_APP_SECRET", "LARKSUITE_CLI_APP_SECRET":
-			if appSecret == "" && val != "" {
-				appSecret = val
-			}
 		}
 	}
-	base := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + home, "LANG=C.UTF-8", "LARKSUITE_CLI_CONFIG_DIR=" + configDir}
-	// lark-cli 只认 LARKSUITE_CLI_APP_ID / LARKSUITE_CLI_APP_SECRET 作为机器人凭据。
-	if appID != "" {
-		base = append(base, "LARKSUITE_CLI_APP_ID="+appID)
-	}
-	if appSecret != "" {
-		base = append(base, "LARKSUITE_CLI_APP_SECRET="+appSecret)
-	}
-	return base
+	return []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + home, "LANG=C.UTF-8", "LARKSUITE_CLI_CONFIG_DIR=" + configDir}
 }
 
 func trimCLIOutput(b []byte) string {

@@ -66,10 +66,17 @@ docker compose up -d --build
 - `NODE_ID`：0–1023，多实例雪花编号用
 - `DB_AUTO_MIGRATE`：默认 true；已有 Java Flyway 历史会跳过已执行脚本
 
+## claw
+
+`cmd/claw` 是另一个二进制，飞书长连接收消息、转给外部模型再回复。说明见 [`cmd/claw/README.md`](cmd/claw/README.md)。
+
+网站进程不会启动它，也不读取它的飞书或模型环境变量。不要把它和本服务的 `.env` 混在一起。
+
 ## 目录
 
 ```
-cmd/server          入口
+cmd/server          网站入口
+cmd/claw            飞书长连接（独立进程）
 internal/
   app               路由装配
   auth              登录 / CLI / 设备码 / 个人资料
@@ -78,6 +85,7 @@ internal/
   security          会话、权限、CSRF、限流
   audit             异步审计日志
   store             MySQL / Redis / 雪花 / 迁移
+  claw              飞书长连接与模型回复（仅 cmd/claw 使用）
   httpx / jsonx / config / web
 migrations/         与 Java Flyway 逐字节一致的 SQL
 ```

@@ -1,0 +1,31 @@
+# 示例单元，不会自动安装。用普通用户运行，不要用 root。
+# sudo useradd --system --home /nonexistent --shell /usr/sbin/nologin claw
+# sudo install -m 0755 claw /usr/local/bin/claw
+# sudo install -D -m 0600 -o root -g root claw.env /etc/ting/claw.env
+# sudo install -m 0644 claw.service /etc/systemd/system/ting-claw.service
+# sudo systemctl daemon-reload && sudo systemctl enable --now ting-claw
+
+[Unit]
+Description=Ting claw Feishu long connection
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=claw
+Group=claw
+EnvironmentFile=/etc/ting/claw.env
+Environment=GOMEMLIMIT=128MiB
+ExecStart=/usr/local/bin/claw
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

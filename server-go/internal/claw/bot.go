@@ -63,12 +63,15 @@ type incoming struct {
 	openID      string
 	senderType  string
 	messageID   string
+	chatID      string
+	chatType    string
 	messageType string
 	content     string
 	mentions    []Mention
 }
 
-// OnMessage 是飞书 im.message.receive_v1 的回调。非主人直接忽略，不调用模型。
+// OnMessage 是飞书 im.message.receive_v1 的回调。不在允许名单里的人直接忽略，不调用模型。
+// 单聊和群聊都收。群消息不会因为 chat_type=group 被丢掉；飞书只把 @ 了机器人的群消息推过来。
 func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) error {
 	in, ok := parseEvent(event)
 	if !ok {
@@ -79,11 +82,11 @@ func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) err
 		return nil
 	}
 	if !b.cfg.Allows(in.openID) {
-		b.log.Info("忽略非主人消息", "open_id", in.openID, "message_id", in.messageID, "owner_set", b.cfg.OwnerOpenID != "")
+		b.log.Info("忽略未授权消息", "open_id", in.openID, "message_id", in.messageID, "chat_type", in.chatType, "allowed", b.cfg.AllowedCount())
 		return nil
 	}
 	if in.messageID == "" {
-		b.log.Warn("主人消息缺少 message_id")
+		b.log.Warn("消息缺少 message_id")
 		return nil
 	}
 	if !b.dedup.First(in.messageID, time.Now()) {
@@ -111,13 +114,13 @@ func (b *Bot) handle(in incoming) {
 	switch kind {
 	case KindOK:
 	case KindEmpty:
-		b.send(in.messageID, replyEmpty)
+		b.send(in, replyEmpty)
 		return
 	case KindTooLong:
-		b.send(in.messageID, replyTooLong)
+		b.send(in, replyTooLong)
 		return
 	default:
-		b.send(in.messageID, replyUnsupported)
+		b.send(in, replyUnsupported)
 		return
 	}
 
@@ -125,7 +128,7 @@ func (b *Bot) handle(in incoming) {
 	case b.sem <- struct{}{}:
 		defer func() { <-b.sem }()
 	default:
-		b.send(in.messageID, replyBusy)
+		b.send(in, replyBusy)
 		return
 	}
 
@@ -138,28 +141,29 @@ func (b *Bot) handle(in incoming) {
 			return
 		}
 		b.log.Error("模型请求失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()))
-		b.send(in.messageID, replyModelFail)
+		b.send(in, replyModelFail)
 		return
 	}
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		b.send(in.messageID, replyModelEmpty)
+		b.send(in, replyModelEmpty)
 		return
 	}
-	b.send(in.messageID, truncateRunes(answer, maxReplyRunes))
+	b.send(in, truncateRunes(answer, maxReplyRunes))
 }
 
-func (b *Bot) send(messageID, text string) {
+func (b *Bot) send(in incoming, text string) {
 	ctx, cancel := context.WithTimeout(b.base, 15*time.Second)
 	defer cancel()
-	if err := b.reply.ReplyText(ctx, messageID, text); err != nil {
+	to := outbound{MessageID: in.messageID, ChatID: in.chatID, ChatType: in.chatType, Text: text}
+	if err := b.reply.ReplyText(ctx, to); err != nil {
 		if b.base.Err() != nil {
 			return
 		}
-		b.log.Error("飞书回复失败", "message_id", messageID, "err", b.cfg.Redact(err.Error()))
+		b.log.Error("飞书回复失败", "message_id", in.messageID, "chat_type", in.chatType, "err", b.cfg.Redact(err.Error()))
 		return
 	}
-	b.log.Info("已回复", "message_id", messageID, "chars", len([]rune(text)))
+	b.log.Info("已回复", "message_id", in.messageID, "chat_type", in.chatType, "chars", len([]rune(text)))
 }
 
 func parseEvent(event *larkim.P2MessageReceiveV1) (incoming, bool) {
@@ -169,6 +173,8 @@ func parseEvent(event *larkim.P2MessageReceiveV1) (incoming, bool) {
 	msg := event.Event.Message
 	in := incoming{
 		messageID:   deref(msg.MessageId),
+		chatID:      deref(msg.ChatId),
+		chatType:    deref(msg.ChatType),
 		messageType: deref(msg.MessageType),
 		content:     deref(msg.Content),
 	}

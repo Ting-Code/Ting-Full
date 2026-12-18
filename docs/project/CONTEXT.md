@@ -53,6 +53,7 @@
 
 | 何时 | 决策 | 做法 |
 |------|------|------|
+| 2026-12-18 | claw 允许多人 | `FEISHU_OWNER_OPEN_ID` 仍可用；`FEISHU_ALLOWED_OPEN_IDS` 用逗号追加。都空则全忽略。群 @ 不按会话类型丢弃；群回复发到群会话，单聊仍走回复接口且 `reply_in_thread=false`。 |
 | 2026-12-18 | claw 独立进程 | 放在 `server-go/cmd/claw` 与 `internal/claw`，单独二进制。不由 ting-server 拉起，不接网站、MySQL、Redis。飞书官方长连接，只回复配置的主人。 |
 | 2026-12-16 | 面试穿插实战 | 取消「关卡中不练面试怎么说」。每关：机制 → 挂常用名 → 用本关场景 1～3 句短答。整段 3 分钟项目口述仍在 R6 演示后。 |
 | 2026-12-16 | 面试高频词挂名 | 机制落地后必须补常用名。已补：`mysql` 乐观/悲观锁；`java` HashMap 冲突/红黑树/fail-fast；`sca` 缓存三连/分布式锁/令牌桶漏桶；`boot` IOC/Bean/循环依赖与 Cookie/CSRF/XSS；`面试303` 机制↔常用名表 |

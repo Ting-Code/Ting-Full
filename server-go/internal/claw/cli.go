@@ -73,9 +73,10 @@ func (c *larkCLI) Run(ctx context.Context, args []string) (string, error) {
 
 // filterCLIEnv 只保留基础环境与显式的应用凭据变量，避免带上用户 shell 里的个人 token。
 func filterCLIEnv(env []string) []string {
-	// HOME 用 /tmp：服务器上没有 /var/empty，且 CLI 可能要写临时文件。
-	// PrivateTmp 下 /tmp 是服务自己的可写目录。
-	base := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "LANG=C.UTF-8", "LARKSUITE_CLI_CONFIG_DIR=/tmp/lark-cli"}
+	// 机器人密钥要先用 config init 存进配置目录。只设环境变量时 CLI 拿不到 tenant token。
+	// 目录放在 /opt/ting-claw/lark-home，避免 PrivateTmp 在重启后丢掉。
+	home := "/opt/ting-claw/lark-home"
+	configDir := "/opt/ting-claw/lark-home"
 	var appID, appSecret string
 	for _, kv := range env {
 		eq := strings.IndexByte(kv, '=')
@@ -84,6 +85,14 @@ func filterCLIEnv(env []string) []string {
 		}
 		key, val := kv[:eq], kv[eq+1:]
 		switch key {
+		case "LARK_CLI_HOME":
+			if val != "" {
+				home = val
+			}
+		case "LARKSUITE_CLI_CONFIG_DIR":
+			if val != "" {
+				configDir = val
+			}
 		case "FEISHU_APP_ID", "LARK_APP_ID", "LARKSUITE_CLI_APP_ID":
 			if appID == "" && val != "" {
 				appID = val
@@ -94,6 +103,7 @@ func filterCLIEnv(env []string) []string {
 			}
 		}
 	}
+	base := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + home, "LANG=C.UTF-8", "LARKSUITE_CLI_CONFIG_DIR=" + configDir}
 	// lark-cli 只认 LARKSUITE_CLI_APP_ID / LARKSUITE_CLI_APP_SECRET 作为机器人凭据。
 	if appID != "" {
 		base = append(base, "LARKSUITE_CLI_APP_ID="+appID)

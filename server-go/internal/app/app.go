@@ -194,11 +194,12 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 	perm("GET /api/system/oper-logs/{id}", []string{"monitor:oper-log:list"}, sys.OperLogDetail)
 
 	// —— docs ——
-	authed("POST /api/doc/docs", docs.Create)
-	authed("POST /api/doc/docs/publish", docs.Publish)
-	authed("GET /api/doc/docs", docs.Page)
-	authed("GET /api/doc/docs/{id}", docs.Detail)
-	authed("PUT /api/doc/docs/{id}", docs.Update)
+	perm("POST /api/doc/docs", []string{"doc:doc:create"}, docs.Create)
+	perm("POST /api/doc/docs/publish", []string{"doc:doc:create"}, docs.Publish)
+	perm("GET /api/doc/docs", []string{"doc:doc:list"}, docs.Page)
+	perm("GET /api/doc/docs/{id}", []string{"doc:doc:list"}, docs.Detail)
+	perm("PUT /api/doc/docs/{id}", []string{"doc:doc:update"}, docs.Update)
+	perm("DELETE /api/doc/docs/{id}", []string{"doc:doc:delete"}, docs.Delete)
 	authed("POST /api/doc/docs/{docId}/proposals", docs.Propose)
 	authed("GET /api/doc/docs/{docId}/proposals", docs.ListProposals)
 	authed("POST /api/doc/proposals/{id}/accept", docs.AcceptProposal)

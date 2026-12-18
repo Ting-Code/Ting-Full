@@ -60,6 +60,7 @@ export const docApi = {
   create: (body: DocCreateRequest) => http.post<DocView>('/doc/docs', body),
   update: (id: string, body: DocUpdateRequest) => http.put<DocView>(`/doc/docs/${id}`, body),
   publish: (body: DocPublishRequest) => http.post<DocView>('/doc/docs/publish', body),
+  remove: (id: string) => http.delete<void>(`/doc/docs/${id}`),
 };
 
 export const proposalApi = {

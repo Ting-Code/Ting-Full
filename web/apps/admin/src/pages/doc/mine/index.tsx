@@ -1,16 +1,18 @@
 import { PlusOutlined } from '@ant-design/icons';
 import { docApi, PERMS, publicPageUrl, type DocSummary } from '@app/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Form, Input, Modal, Table, Typography, type TableColumnsType } from 'antd';
+import { App, Button, Card, Form, Input, Modal, Space, Table, Typography, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import Auth from '../../../auth/Auth';
+import { usePermission } from '../../../auth/useMe';
 import { formatDateTime } from '../../../lib/format';
 
 export default function DocMinePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
+  const can = usePermission();
   const [paging, setPaging] = useState({ pageNum: 1, pageSize: 10 });
   const [creating, setCreating] = useState(false);
   const [form] = Form.useForm<{ title: string }>();
@@ -29,6 +31,15 @@ export default function DocMinePage() {
       form.resetFields();
       queryClient.invalidateQueries({ queryKey: ['doc', 'mine'] });
       navigate(`/doc/edit?id=${doc.id}`);
+    },
+    onError: (error) => message.error(error.message),
+  });
+
+  const remove = useMutation({
+    mutationFn: docApi.remove,
+    onSuccess: () => {
+      message.success('已删除');
+      queryClient.invalidateQueries({ queryKey: ['doc', 'mine'] });
     },
     onError: (error) => message.error(error.message),
   });
@@ -62,11 +73,32 @@ export default function DocMinePage() {
     },
     {
       title: '操作',
-      width: 100,
+      width: 160,
       render: (_, row) => (
-        <Button type="link" onClick={() => navigate(`/doc/edit?id=${row.id}`)}>
-          编辑
-        </Button>
+        <Space size="middle">
+          <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/doc/edit?id=${row.id}`)}>
+            编辑
+          </Button>
+          {can(PERMS.doc.delete) && (
+            <Button
+              type="link"
+              danger
+              style={{ padding: 0 }}
+              loading={remove.isPending}
+              onClick={() =>
+                modal.confirm({
+                  title: `删除「${row.title}」？`,
+                  content: '删除后公开链接将不可访问。',
+                  okText: '删除',
+                  okType: 'danger',
+                  onOk: () => remove.mutateAsync(row.id),
+                })
+              }
+            >
+              删除
+            </Button>
+          )}
+        </Space>
       ),
     },
   ];

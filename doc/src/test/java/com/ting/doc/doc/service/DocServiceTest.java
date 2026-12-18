@@ -141,6 +141,37 @@ class DocServiceTest {
                 .isEqualTo(ErrorCode.FORBIDDEN);
     }
 
+
+    @Test
+    void deleteSoftDeletesOwnedDoc() {
+        Doc doc = new Doc();
+        doc.setId(9L);
+        doc.setOwnerId(1L);
+        doc.setTitle("我的");
+        doc.setVersion(1);
+        when(docMapper.selectById(9L)).thenReturn(doc);
+        when(docMapper.softDeleteOwned(9L, 1L)).thenReturn(1);
+
+        docService.delete(9L, user(1L, "alice"));
+
+        verify(docMapper).softDeleteOwned(9L, 1L);
+    }
+
+    @Test
+    void deleteRejectsOtherUsersDoc() {
+        Doc doc = new Doc();
+        doc.setId(9L);
+        doc.setOwnerId(2L);
+        doc.setTitle("别人的");
+        doc.setVersion(1);
+        when(docMapper.selectById(9L)).thenReturn(doc);
+
+        assertThatThrownBy(() -> docService.delete(9L, user(1L, "alice")))
+                .isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.FORBIDDEN);
+    }
+
     private static LoginUser user(Long id, String name) {
         return new LoginUser(id, name, "hash", null, false, Set.of(), Set.of(), DataScope.SELF);
     }

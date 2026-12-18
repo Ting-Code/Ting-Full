@@ -41,6 +41,7 @@ export const PERMS = {
     list: 'doc:doc:list',
     create: 'doc:doc:create',
     update: 'doc:doc:update',
+    delete: 'doc:doc:delete',
   },
 } as const;
 

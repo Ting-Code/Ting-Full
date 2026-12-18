@@ -374,6 +374,29 @@ func (s *Service) AcceptProposal(w http.ResponseWriter, r *http.Request) (any, e
 	return fresh.view(), nil
 }
 
+
+func (s *Service) Delete(w http.ResponseWriter, r *http.Request) (any, error) {
+	id, err := httpx.PathID(r, "id")
+	if err != nil {
+		return nil, err
+	}
+	p := security.MustUser(r)
+	if _, err := s.requireOwned(r.Context(), id, p.UserID); err != nil {
+		return nil, err
+	}
+	res, err := s.db.ExecContext(r.Context(),
+		`UPDATE doc SET deleted = 1, updated_by = ? WHERE id = ? AND owner_id = ? AND deleted = 0`,
+		p.UserID, id, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return nil, httpx.NotFound("页面不存在")
+	}
+	return nil, nil
+}
+
 // Public 渲染公开页；空正文返回占位 HTML。
 func (s *Service) Public(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")

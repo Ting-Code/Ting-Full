@@ -81,6 +81,16 @@ public class DocService {
     }
 
     @Transactional
+    public void delete(Long id, LoginUser user) {
+        requireOwned(id, user);
+        int rows = docMapper.softDeleteOwned(id, user.userId());
+        if (rows == 0) {
+            throw new BizException(ErrorCode.NOT_FOUND, "页面不存在");
+        }
+    }
+
+
+    @Transactional
     public DocView update(Long id, DocUpdateRequest request, LoginUser user) {
         requireOwned(id, user);
         String title = request.title().trim();

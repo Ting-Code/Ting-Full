@@ -21,6 +21,16 @@ public interface DocMapper extends BaseMapper<Doc> {
                AND version = #{version}
                AND deleted = 0
             """)
+    @Update("""
+            UPDATE doc
+               SET deleted = 1,
+                   updated_at = NOW()
+             WHERE id = #{id}
+               AND owner_id = #{ownerId}
+               AND deleted = 0
+            """)
+    int softDeleteOwned(@Param("id") Long id, @Param("ownerId") Long ownerId);
+
     int updateOwnedVersion(
             @Param("id") Long id,
             @Param("ownerId") Long ownerId,

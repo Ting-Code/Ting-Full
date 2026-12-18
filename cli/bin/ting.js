@@ -24,6 +24,7 @@ function usage(code = 0) {
   ting docs save <id> --title <标题> --body <正文> --version <n> [--api <baseUrl>]
   ting docs propose <id> --body <正文> --version <n> [--api <baseUrl>]
   ting docs accept <proposalId> [--api <baseUrl>]
+  ting docs delete <id> [--api <baseUrl>]
   ting publish <file.html> [--title <标题>] [--slug <短码>] [--api <baseUrl>]
   ting agent "<问题>" [--id <docId>] [--api <baseUrl>]
   ting agent --plan '{"tool":"docs.get","args":{"id":"1"}}' [--api <baseUrl>]
@@ -319,6 +320,11 @@ async function cmdDocsPropose(base, token, id, body, version) {
   return data;
 }
 
+async function cmdDocsDelete(base, token, id) {
+  await api(base, `/docs/${id}`, { method: 'DELETE', token });
+  console.log(JSON.stringify({ id, deleted: true }, null, 2));
+}
+
 async function cmdDocsAccept(base, token, proposalId) {
   const data = await api(base, `/proposals/${proposalId}/accept`, { method: 'POST', token, body: {} });
   console.log(JSON.stringify(data, null, 2));
@@ -541,6 +547,12 @@ async function main() {
       const id = args._[2];
       if (!id) { console.error('用法：ting docs accept <proposalId>'); process.exit(1); }
       await cmdDocsAccept(dbase, token, id);
+      return;
+    }
+    if (sub === 'delete') {
+      const id = args._[2];
+      if (!id) { console.error('用法：ting docs delete <id>'); process.exit(1); }
+      await cmdDocsDelete(dbase, token, id);
       return;
     }
     usage(1);

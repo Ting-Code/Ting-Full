@@ -75,6 +75,7 @@ ting docs get <id>
 ting docs save <id> --title "标题" --body "正文" --version <n>
 ting docs propose <id> --body "建议正文" --version <n>
 ting docs accept <proposalId>
+ting docs delete <id>
 ```
 
 - `save` / `propose` 必须带当前 `version`（乐观锁；冲突请先 `get` 再重试）

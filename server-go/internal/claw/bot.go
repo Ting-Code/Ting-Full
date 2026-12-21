@@ -254,14 +254,24 @@ func (b *Bot) handleConfirmation(ctx context.Context, in incoming, key, text str
 func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
-	sys := b.cfg.SystemPrompt
+	// 知识库入口始终附在系统提示后面，即使 MODEL_SYSTEM_PROMPT 覆盖了默认提示。
+	sys := b.cfg.SystemPrompt + "\n\n" + wikiGuidePrompt
 	if notes := b.long.Read(openIDFromKey(key)); notes != "" {
 		sys += "\n\n当前用户的长期记忆：\n" + notes
 	} else {
 		sys += "\n\n当前用户还没有长期记忆。"
 	}
 	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
-	msgs = append(msgs, hist...)
+	for _, h := range hist {
+		// 旧记录里可能存着之前漏出去的工具调用标记，不要再喂给模型。
+		if h.Role == "assistant" && hasToolMarkup(h.Content) {
+			h.Content = stripToolMarkup(h.Content)
+			if h.Content == "" {
+				h.Content = leakedCallNotice
+			}
+		}
+		msgs = append(msgs, h)
+	}
 	msgs = append(msgs, chatMessage{Role: "user", Content: userText})
 
 	withTools := b.cfg.ToolsEnabled() && b.cli != nil
@@ -271,10 +281,38 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	}
 
 	var final string
+	retried := false
 	for round := 0; round < rounds; round++ {
 		turn, err := b.model.Complete(ctx, msgs, withTools)
 		if err != nil {
 			return "", err
+		}
+		if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
+			calls, rest, ok := parseLeakedToolCalls(turn.Content)
+			if ok && withTools {
+				b.log.Info("模型把工具调用写进了正文，已解析后执行", "calls", len(calls))
+				turn.ToolCalls, turn.Content = calls, rest
+			} else if !retried {
+				// 解析不出可执行的调用：重试一次，提醒模型用正式的工具调用。
+				retried = true
+				b.log.Info("模型把工具调用标记写进了正文且无法解析，重试一次")
+				retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
+				t2, err2 := b.model.Complete(ctx, retry, withTools)
+				if err2 == nil {
+					turn = t2
+					if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
+						if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
+							turn.ToolCalls, turn.Content = c2, r2
+						}
+					}
+				}
+			}
+			if len(turn.ToolCalls) == 0 {
+				turn.Content = stripToolMarkup(turn.Content)
+				if strings.TrimSpace(turn.Content) == "" {
+					turn.Content = leakedCallNotice
+				}
+			}
 		}
 		if len(turn.ToolCalls) == 0 {
 			final = turn.Content
@@ -305,6 +343,12 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			if err != nil {
 				return "", err
 			}
+			if len(turn2.ToolCalls) == 0 && hasToolMarkup(turn2.Content) {
+				turn2.Content = stripToolMarkup(turn2.Content)
+				if strings.TrimSpace(turn2.Content) == "" {
+					turn2.Content = leakedCallNotice
+				}
+			}
 			final = turn2.Content
 			if strings.TrimSpace(final) == "" && strings.TrimSpace(turn.Content) != "" {
 				final = turn.Content
@@ -314,6 +358,12 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	}
 
 	final = strings.TrimSpace(final)
+	if hasToolMarkup(final) {
+		final = stripToolMarkup(final)
+		if final == "" {
+			final = leakedCallNotice
+		}
+	}
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
 	b.memory.append(key, now,
 		chatMessage{Role: "user", Content: userText},
@@ -410,6 +460,14 @@ func openIDFromKey(key string) string {
 }
 
 func (b *Bot) send(in incoming, text string) {
+	if hasToolMarkup(text) {
+		// 兜底：任何情况下都不把工具调用标记发给用户。
+		b.log.Warn("回复里含工具调用标记，已去掉", "message_id", in.messageID)
+		text = stripToolMarkup(text)
+		if text == "" {
+			text = leakedCallNotice
+		}
+	}
 	ctx, cancel := context.WithTimeout(b.base, 15*time.Second)
 	defer cancel()
 	to := outbound{MessageID: in.messageID, ChatID: in.chatID, ChatType: in.chatType, Text: text}

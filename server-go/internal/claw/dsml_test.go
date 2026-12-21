@@ -1,0 +1,209 @@
+package claw
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// 取自服务器上 10:15 实际发给用户的那条回复。
+const leakedDrive = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"drive\", \"files\", \"list\", \"--help\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+
+const leakedWiki = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"wiki\", \"+node-list\", \"--space-id\", \"7721582376656080091\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+
+func TestParseLeakedDSMLCalls(t *testing.T) {
+	for _, s := range []string{leakedDrive, leakedWiki} {
+		calls, rest, ok := parseLeakedToolCalls(s)
+		if !ok || len(calls) != 1 {
+			t.Fatalf("parse %q: ok=%v calls=%#v", s, ok, calls)
+		}
+		if calls[0].Function.Name != toolNameRunLarkCLI {
+			t.Fatalf("name %q", calls[0].Function.Name)
+		}
+		args, err := parseToolArgs(calls[0].Function.Name, calls[0].Function.Arguments)
+		if err != nil {
+			t.Fatalf("args %q: %v", calls[0].Function.Arguments, err)
+		}
+		if args[len(args)-2] != "--as" || args[len(args)-1] != "bot" {
+			t.Fatalf("args %#v", args)
+		}
+		if rest != "" {
+			t.Fatalf("rest %q", rest)
+		}
+	}
+	calls, _, _ := parseLeakedToolCalls(leakedDrive)
+	if !strings.Contains(calls[0].Function.Arguments, "\"files\"") {
+		t.Fatalf("arguments %s", calls[0].Function.Arguments)
+	}
+}
+
+func TestParseLeakedVariants(t *testing.T) {
+	single := "<｜DSML｜invoke name=\"update_long_term_memory\">\n<｜DSML｜parameter name=\"action\" string=\"true\">add</｜DSML｜parameter>\n<｜DSML｜parameter name=\"text\" string=\"true\">叫我谢总</｜DSML｜parameter>\n</｜DSML｜invoke>"
+	calls, _, ok := parseLeakedToolCalls("好的\n" + single)
+	if !ok || len(calls) != 1 || calls[0].Function.Name != toolNameMemory {
+		t.Fatalf("single bar: %#v", calls)
+	}
+	if !strings.Contains(calls[0].Function.Arguments, "\"action\":\"add\"") || !strings.Contains(calls[0].Function.Arguments, "谢总") {
+		t.Fatalf("memory args %s", calls[0].Function.Arguments)
+	}
+
+	ascii := "<|DSML| calls><|DSML| invoke name=\"run_lark_cli\"><|DSML| parameter name=\"args\" string=\"false\">[\"docs\", \"+fetch\", \"--doc\", \"X7D8wH8EhiS2iVkbBgZcVTdinSf\"]</|DSML| parameter></|DSML| invoke></|DSML| calls>"
+	calls, _, ok = parseLeakedToolCalls(ascii)
+	if !ok || len(calls) != 1 || !strings.Contains(calls[0].Function.Arguments, "X7D8") {
+		t.Fatalf("ascii: %#v", calls)
+	}
+
+	xml := "<tool_call>\n{\"name\": \"run_lark_cli\", \"arguments\": {\"args\": [\"wiki\", \"+node-get\"]}}\n</tool_call>"
+	calls, rest, ok := parseLeakedToolCalls(xml)
+	if !ok || len(calls) != 1 || !strings.Contains(calls[0].Function.Arguments, "+node-get") || rest != "" {
+		t.Fatalf("xml: %#v %q", calls, rest)
+	}
+
+	if hasToolMarkup("普通回答，没有标记") {
+		t.Fatal("false positive")
+	}
+}
+
+func TestStripUnparsableMarkup(t *testing.T) {
+	s := "我来查一下\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\n（截断"
+	if got := stripToolMarkup(s); got != "我来查一下" {
+		t.Fatalf("strip %q", got)
+	}
+	if got := stripToolMarkup(leakedWiki); got != "" {
+		t.Fatalf("strip full %q", got)
+	}
+}
+
+// recordingModel 记录每次请求的消息，并按顺序返回预设结果。
+type recordingModel struct {
+	mu       sync.Mutex
+	turns    []turnResult
+	requests [][]chatMessage
+	flags    []bool
+}
+
+func (m *recordingModel) Complete(_ context.Context, messages []chatMessage, withTools bool) (turnResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.requests = append(m.requests, append([]chatMessage(nil), messages...))
+	m.flags = append(m.flags, withTools)
+	if len(m.turns) == 0 {
+		return turnResult{Content: "（测试无更多回合）"}, nil
+	}
+	tr := m.turns[0]
+	m.turns = m.turns[1:]
+	return tr, nil
+}
+
+func newTestBot(model completer, reply replier, cli cliRunner) *Bot {
+	return NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", LarkCLIPath: "/x", ToolMaxRounds: 6, SystemPrompt: "test", ModelTimeout: 5 * time.Second}, discardLog(), model, reply, cli)
+}
+
+func TestLeakedDSMLCallIsExecutedNotSent(t *testing.T) {
+	cli := &fakeCLI{out: "{\"data\":{\"node\":{\"title\":\"项目信息\"}}}", help: testHelp}
+	model := &recordingModel{turns: []turnResult{
+		{Content: leakedWiki},
+		{Content: "项目信息页面可以读取"},
+	}}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_dsml1", "text", "{\"text\":\"在知识库\"}"))
+	bot.Wait()
+	if len(cli.executed()) != 1 || !strings.Contains(strings.Join(cli.executed()[0], " "), "+node-list") {
+		t.Fatalf("leaked call should be executed: %#v", cli.calls)
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || got[0] != "项目信息页面可以读取" {
+		t.Fatalf("reply %#v", got)
+	}
+}
+
+func TestLeakedDSMLWriteStillNeedsConfirm(t *testing.T) {
+	cli := &fakeCLI{out: "sent", help: testHelp}
+	leaked := "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"im\", \"+messages-send\", \"--chat-id\", \"oc_demo\", \"--text\", \"你好\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+	model := &recordingModel{turns: []turnResult{{Content: leaked}}}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_dsml2", "text", "{\"text\":\"给群里发你好\"}"))
+	bot.Wait()
+	if len(cli.executed()) != 0 {
+		t.Fatalf("write from leaked markup must wait for confirm: %#v", cli.calls)
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || !strings.Contains(got[0], "确认") || hasToolMarkup(got[0]) {
+		t.Fatalf("reply %#v", got)
+	}
+}
+
+func TestUnparsableMarkupRetriesOnce(t *testing.T) {
+	cli := &fakeCLI{out: "ok", help: testHelp}
+	model := &recordingModel{turns: []turnResult{
+		{Content: "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="},
+		{Content: "我再说明一下：目前需要你提供文档链接。"},
+	}}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_dsml3", "text", "{\"text\":\"看看\"}"))
+	bot.Wait()
+	if len(model.requests) != 2 {
+		t.Fatalf("expected one retry, got %d requests", len(model.requests))
+	}
+	last := model.requests[1]
+	if last[len(last)-1].Content != retryToolMarkupNote {
+		t.Fatalf("retry note missing: %#v", last[len(last)-1])
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || got[0] != "我再说明一下：目前需要你提供文档链接。" {
+		t.Fatalf("reply %#v", got)
+	}
+}
+
+func TestMarkupNeverReachesUser(t *testing.T) {
+	cli := &fakeCLI{out: "ok", help: testHelp}
+	broken := "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="
+	model := &recordingModel{turns: []turnResult{{Content: broken}, {Content: broken}}}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_dsml4", "text", "{\"text\":\"看看\"}"))
+	bot.Wait()
+	if len(model.requests) != 2 {
+		t.Fatalf("retry only once, got %d requests", len(model.requests))
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || hasToolMarkup(got[0]) || strings.Contains(got[0], "DSML") || got[0] != leakedCallNotice {
+		t.Fatalf("reply %#v", got)
+	}
+
+	// 兜底：即使别处传来带标记的文字，send 也会去掉。
+	reply2 := &recordingReply{}
+	bot2 := newTestBot(model, reply2, cli)
+	bot2.send(incoming{messageID: "om_x"}, "结果如下\n"+leakedDrive)
+	if got := reply2.snapshot(); len(got) != 1 || got[0] != "结果如下" {
+		t.Fatalf("send guard %#v", got)
+	}
+}
+
+func TestWikiGuideAlwaysInSystemPrompt(t *testing.T) {
+	for i, prompt := range []string{"test", defaultSystemPrompt} {
+		model := &recordingModel{turns: []turnResult{{Content: "好"}}}
+		bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", LarkCLIPath: "/x", ToolMaxRounds: 6, SystemPrompt: prompt, ModelTimeout: 5 * time.Second}, discardLog(), model, &recordingReply{}, &fakeCLI{})
+		_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_wiki"+string(rune('a'+i)), "text", "{\"text\":\"我们的小家\"}"))
+		bot.Wait()
+		if len(model.requests) == 0 || model.requests[0][0].Role != "system" {
+			t.Fatalf("no system message")
+		}
+		sys := model.requests[0][0].Content
+		for _, want := range []string{
+			"7714955580540013809",
+			"QQGSw6cloidyD9kbifDcG2JGnbf", "YSwhwkZ9Vip8U0kb1eKcPQfGnJb", "UY6twdspoirz7CkfgAyckO1xn4c",
+			"GuDEw1WOxiKL8Sk3wgJcB5Emn1b", "X7D8wH8EhiS2iVkbBgZcVTdinSf",
+			"--parent-node-token", "docs +update", "wiki +node-create", "不要据此说读不到",
+		} {
+			if !strings.Contains(sys, want) {
+				t.Fatalf("system prompt missing %q", want)
+			}
+		}
+	}
+}

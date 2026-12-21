@@ -31,6 +31,23 @@ const (
 
 	defaultDataParent = "/opt/ting-claw/lark-home"
 
+	retryToolMarkupNote = "你刚才把工具调用以文本标记的形式写进了回复，没有真正执行。如果需要调用工具，请使用正式的工具调用；否则直接用中文纯文本回答。不要在回复里输出工具调用标记。"
+
+	// wikiGuidePrompt 告诉模型「我们的小家」知识库在哪里、怎么读写。
+	// 机器人不是知识库成员，列空间或顶层目录会为空或被拒绝，但按页面授权可以读写入口页面及其子页面。
+	wikiGuidePrompt = "知识库「我们的小家」：space_id 7714955580540013809。机器人不是该知识库的成员，" +
+		"所以 wiki +space-list、不带 --parent-node-token 的顶层 wiki +node-list、drive files list 或文档搜索可能为空或被拒绝；" +
+		"这不代表没有权限，不要据此说读不到或没有权限。请从下面的入口链接开始：" +
+		"用 wiki +node-get 或 docs +fetch 读取页面；" +
+		"用 wiki +node-list --parent-node-token <节点token> 列出子页面；" +
+		"编辑页面用 docs +update；在某个页面下新建子页面用 wiki +node-create --parent-node-token <节点token>。" +
+		"参数不确定时先看对应命令的 --help。写入仍按原有规则先请用户确认。入口链接：\n" +
+		"- Agent规范（只读）：https://qcnv5w0203l0.feishu.cn/wiki/QQGSw6cloidyD9kbifDcG2JGnbf\n" +
+		"- 记账：https://qcnv5w0203l0.feishu.cn/wiki/YSwhwkZ9Vip8U0kb1eKcPQfGnJb\n" +
+		"- 旅游攻略：https://qcnv5w0203l0.feishu.cn/wiki/UY6twdspoirz7CkfgAyckO1xn4c\n" +
+		"- 英语：https://qcnv5w0203l0.feishu.cn/wiki/GuDEw1WOxiKL8Sk3wgJcB5Emn1b\n" +
+		"- 项目信息：https://qcnv5w0203l0.feishu.cn/wiki/X7D8wH8EhiS2iVkbBgZcVTdinSf"
+
 	maxInputRunes  = 8000
 	maxReplyRunes  = 4000
 	maxPromptRunes = 4000

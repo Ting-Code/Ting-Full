@@ -33,20 +33,11 @@ const (
 
 	retryToolMarkupNote = "你刚才把工具调用以文本标记的形式写进了回复，没有真正执行。如果需要调用工具，请使用正式的工具调用；否则直接用中文纯文本回答。不要在回复里输出工具调用标记。"
 
-	// wikiGuidePrompt 告诉模型「我们的小家」知识库在哪里、怎么读写。
-	// 机器人不是知识库成员，列空间或顶层目录会为空或被拒绝，但按页面授权可以读写入口页面及其子页面。
-	wikiGuidePrompt = "知识库「我们的小家」：space_id 7714955580540013809。机器人不是该知识库的成员，" +
-		"所以 wiki +space-list、不带 --parent-node-token 的顶层 wiki +node-list、drive files list 或文档搜索可能为空或被拒绝；" +
-		"这不代表没有权限，不要据此说读不到或没有权限。请从下面的入口链接开始：" +
-		"用 wiki +node-get 或 docs +fetch 读取页面；" +
-		"用 wiki +node-list --parent-node-token <节点token> 列出子页面；" +
-		"编辑页面用 docs +update；在某个页面下新建子页面用 wiki +node-create --parent-node-token <节点token>。" +
-		"参数不确定时先看对应命令的 --help。写入仍按原有规则先请用户确认。入口链接：\n" +
-		"- Agent规范（只读）：https://qcnv5w0203l0.feishu.cn/wiki/QQGSw6cloidyD9kbifDcG2JGnbf\n" +
-		"- 记账：https://qcnv5w0203l0.feishu.cn/wiki/YSwhwkZ9Vip8U0kb1eKcPQfGnJb\n" +
-		"- 旅游攻略：https://qcnv5w0203l0.feishu.cn/wiki/UY6twdspoirz7CkfgAyckO1xn4c\n" +
-		"- 英语：https://qcnv5w0203l0.feishu.cn/wiki/GuDEw1WOxiKL8Sk3wgJcB5Emn1b\n" +
-		"- 项目信息：https://qcnv5w0203l0.feishu.cn/wiki/X7D8wH8EhiS2iVkbBgZcVTdinSf"
+	// docLookupPrompt 通用说明：用户只说了文档或知识库名字、没给链接时，用 CLI 自己的搜索/列出命令查找。
+	// 不包含任何具体的空间 ID、节点 token 或链接。
+	docLookupPrompt = "用户提到某个文档或知识库但没有给出链接时，用飞书 CLI 自带的搜索或列出命令" +
+		"（例如 drive +search，支持机器人身份）在机器人有权限的范围内按名称查找，再用找到的结果读取或编辑；" +
+		"不确定用哪条命令时先看 --help 或 skills 文档。不要自己编造或猜测任何 ID、token 或链接；查不到时如实说明，并请用户提供链接。"
 
 	maxInputRunes  = 8000
 	maxReplyRunes  = 4000

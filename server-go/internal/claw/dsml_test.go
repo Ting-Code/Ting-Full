@@ -2,6 +2,7 @@ package claw
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -11,7 +12,7 @@ import (
 // 取自服务器上 10:15 实际发给用户的那条回复。
 const leakedDrive = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"drive\", \"files\", \"list\", \"--help\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
 
-const leakedWiki = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"wiki\", \"+node-list\", \"--space-id\", \"7721582376656080091\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+const leakedWiki = "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"wiki\", \"+node-list\", \"--space-id\", \"1234567890000000000\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
 
 func TestParseLeakedDSMLCalls(t *testing.T) {
 	for _, s := range []string{leakedDrive, leakedWiki} {
@@ -49,9 +50,9 @@ func TestParseLeakedVariants(t *testing.T) {
 		t.Fatalf("memory args %s", calls[0].Function.Arguments)
 	}
 
-	ascii := "<|DSML| calls><|DSML| invoke name=\"run_lark_cli\"><|DSML| parameter name=\"args\" string=\"false\">[\"docs\", \"+fetch\", \"--doc\", \"X7D8wH8EhiS2iVkbBgZcVTdinSf\"]</|DSML| parameter></|DSML| invoke></|DSML| calls>"
+	ascii := "<|DSML| calls><|DSML| invoke name=\"run_lark_cli\"><|DSML| parameter name=\"args\" string=\"false\">[\"docs\", \"+fetch\", \"--doc\", \"ExampleDocToken000000000001\"]</|DSML| parameter></|DSML| invoke></|DSML| calls>"
 	calls, _, ok = parseLeakedToolCalls(ascii)
-	if !ok || len(calls) != 1 || !strings.Contains(calls[0].Function.Arguments, "X7D8") {
+	if !ok || len(calls) != 1 || !strings.Contains(calls[0].Function.Arguments, "ExampleDoc") {
 		t.Fatalf("ascii: %#v", calls)
 	}
 
@@ -185,25 +186,27 @@ func TestMarkupNeverReachesUser(t *testing.T) {
 	}
 }
 
-func TestWikiGuideAlwaysInSystemPrompt(t *testing.T) {
+func TestDocLookupGuideGenericAndNoIDs(t *testing.T) {
 	for i, prompt := range []string{"test", defaultSystemPrompt} {
 		model := &recordingModel{turns: []turnResult{{Content: "好"}}}
 		bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", LarkCLIPath: "/x", ToolMaxRounds: 6, SystemPrompt: prompt, ModelTimeout: 5 * time.Second}, discardLog(), model, &recordingReply{}, &fakeCLI{})
-		_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_wiki"+string(rune('a'+i)), "text", "{\"text\":\"我们的小家\"}"))
+		_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_lookup"+string(rune('a'+i)), "text", "{\"text\":\"查一下记账\"}"))
 		bot.Wait()
 		if len(model.requests) == 0 || model.requests[0][0].Role != "system" {
 			t.Fatalf("no system message")
 		}
 		sys := model.requests[0][0].Content
-		for _, want := range []string{
-			"7714955580540013809",
-			"QQGSw6cloidyD9kbifDcG2JGnbf", "YSwhwkZ9Vip8U0kb1eKcPQfGnJb", "UY6twdspoirz7CkfgAyckO1xn4c",
-			"GuDEw1WOxiKL8Sk3wgJcB5Emn1b", "X7D8wH8EhiS2iVkbBgZcVTdinSf",
-			"--parent-node-token", "docs +update", "wiki +node-create", "不要据此说读不到",
-		} {
+		for _, want := range []string{"drive +search", "不要自己编造"} {
 			if !strings.Contains(sys, want) {
 				t.Fatalf("system prompt missing %q", want)
 			}
+		}
+		if strings.Contains(sys, "feishu.cn/wiki") || strings.Contains(sys, "space_id") {
+			t.Fatalf("system prompt contains a hardcoded wiki link or space id")
+		}
+		// 提示里不应出现长数字 ID 或长 token。
+		if m := regexp.MustCompile(`[0-9]{15,}|[A-Za-z0-9]{24,}`).FindString(sys); m != "" {
+			t.Fatalf("system prompt contains id-like string %q", m)
 		}
 	}
 }

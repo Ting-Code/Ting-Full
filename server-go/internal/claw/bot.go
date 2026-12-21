@@ -254,8 +254,8 @@ func (b *Bot) handleConfirmation(ctx context.Context, in incoming, key, text str
 func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
-	// 知识库入口始终附在系统提示后面，即使 MODEL_SYSTEM_PROMPT 覆盖了默认提示。
-	sys := b.cfg.SystemPrompt + "\n\n" + wikiGuidePrompt
+	// 文档查找说明始终附在系统提示后面，即使 MODEL_SYSTEM_PROMPT 覆盖了默认提示。
+	sys := b.cfg.SystemPrompt + "\n\n" + docLookupPrompt
 	if notes := b.long.Read(openIDFromKey(key)); notes != "" {
 		sys += "\n\n当前用户的长期记忆：\n" + notes
 	} else {

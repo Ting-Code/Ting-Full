@@ -13,17 +13,18 @@ import (
 )
 
 const (
-	replyUnsupported = "这一版只接收文字消息。"
-	replyEmpty       = "没有读到文字，请发文本。"
-	replyTooLong     = "这条消息太长了，请缩短后再发。"
-	replyBusy        = "上一条还在处理，请稍后再发。"
-	replyModelFail   = "模型暂时没有回应，请稍后再试。"
-	replyModelEmpty  = "模型没有返回文字。"
-	replyConfirmAsk  = "需要你确认后才会执行：\n%s\n\n回复「确认」继续，回复「取消」放弃。"
-	replyConfirmOK   = "已执行。\n%s"
-	replyConfirmFail = "确认后的命令执行失败：%s"
-	replyCancelled   = "已取消刚才的操作。"
-	replyNoPending   = "当前没有等待确认的操作。"
+	replyUnsupported         = "这一版只接收文字消息。"
+	replyEmpty               = "没有读到文字，请发文本。"
+	replyTooLong             = "这条消息太长了，请缩短后再发。"
+	replyBusy                = "上一条还在处理，请稍后再发。"
+	replyModelFail           = "模型暂时没有回应，请稍后再试。"
+	replyModelEmpty          = "模型没有返回文字。"
+	replyToolRoundsExhausted = "这次需要的查询步骤太多，还没有得到最终结果。请再说一次，或把问题拆小一点。"
+	replyConfirmAsk          = "需要你确认后才会执行：\n%s\n\n回复「确认」继续，回复「取消」放弃。"
+	replyConfirmOK           = "已执行。\n%s"
+	replyConfirmFail         = "确认后的命令执行失败：%s"
+	replyCancelled           = "已取消刚才的操作。"
+	replyNoPending           = "当前没有等待确认的操作。"
 )
 
 type completer interface {
@@ -282,45 +283,59 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 
 	var final string
 	retried := false
-	for round := 0; round < rounds; round++ {
-		turn, err := b.model.Complete(ctx, msgs, withTools)
-		if err != nil {
-			return "", err
+	finished := false
+	// recoverLeaked 处理模型把工具调用标记写进正文的情况：能解析就转成结构化调用执行；
+	// 解析不了就提醒模型重试一次；仍不行就去掉标记，避免把标记发给用户。
+	recoverLeaked := func(turn turnResult) turnResult {
+		if len(turn.ToolCalls) != 0 || !hasToolMarkup(turn.Content) {
+			return turn
 		}
-		if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
-			calls, rest, ok := parseLeakedToolCalls(turn.Content)
-			if ok && withTools {
-				b.log.Info("模型把工具调用写进了正文，已解析后执行", "calls", len(calls))
-				turn.ToolCalls, turn.Content = calls, rest
-			} else if !retried {
-				// 解析不出可执行的调用：重试一次，提醒模型用正式的工具调用。
-				retried = true
-				b.log.Info("模型把工具调用标记写进了正文且无法解析，重试一次")
-				retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
-				t2, err2 := b.model.Complete(ctx, retry, withTools)
-				if err2 == nil {
-					turn = t2
-					if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
-						if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
-							turn.ToolCalls, turn.Content = c2, r2
-						}
+		calls, rest, ok := parseLeakedToolCalls(turn.Content)
+		if ok && withTools {
+			b.log.Info("模型把工具调用写进了正文，已解析后执行", "calls", len(calls))
+			turn.ToolCalls, turn.Content = calls, rest
+			return turn
+		}
+		if !retried {
+			// 解析不出可执行的调用：重试一次，提醒模型用正式的工具调用。
+			retried = true
+			b.log.Info("模型把工具调用标记写进了正文且无法解析，重试一次")
+			retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
+			if t2, err2 := b.model.Complete(ctx, retry, withTools); err2 == nil {
+				turn = t2
+				if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
+					if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
+						turn.ToolCalls, turn.Content = c2, r2
 					}
-				}
-			}
-			if len(turn.ToolCalls) == 0 {
-				turn.Content = stripToolMarkup(turn.Content)
-				if strings.TrimSpace(turn.Content) == "" {
-					turn.Content = leakedCallNotice
 				}
 			}
 		}
 		if len(turn.ToolCalls) == 0 {
+			turn.Content = stripToolMarkup(turn.Content)
+			if strings.TrimSpace(turn.Content) == "" {
+				turn.Content = leakedCallNotice
+			}
+		}
+		return turn
+	}
+	// 工具轮数用完但模型仍要调用工具时，不再关掉 tools 去要“纯文本总结”：
+	// 关掉 tools 后模型只能把调用写成正文标记，标记会被丢掉并换成提示语。
+	// 改为继续带 tools 多给同样多的轮数。
+	limit := rounds
+	extended := false
+	for round := 0; round < limit; round++ {
+		turn, err := b.model.Complete(ctx, msgs, withTools)
+		if err != nil {
+			return "", err
+		}
+		turn = recoverLeaked(turn)
+		if len(turn.ToolCalls) == 0 {
 			final = turn.Content
+			finished = true
 			break
 		}
 
-		assistant := chatMessage{Role: "assistant", Content: turn.Content, ToolCalls: turn.ToolCalls}
-		msgs = append(msgs, assistant)
+		msgs = append(msgs, chatMessage{Role: "assistant", Content: turn.Content, ToolCalls: turn.ToolCalls})
 
 		stop, confirmPreview, toolMsgs, err := b.applyToolCalls(ctx, key, now, turn.ToolCalls)
 		if err != nil {
@@ -335,25 +350,34 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			} else {
 				final = replyModelEmpty
 			}
+			finished = true
 			break
 		}
-		if round == rounds-1 {
-			// 最后一轮仍要工具时，再要一次纯文本总结。
-			turn2, err := b.model.Complete(ctx, msgs, false)
+		if round == limit-1 && !extended && withTools {
+			extended = true
+			limit += rounds
+			b.log.Info("工具轮数用完但模型仍要调用工具，继续带工具处理", "extra_rounds", rounds)
+		}
+	}
+	if !finished {
+		// 延续轮数也用完了：再问一次（仍带 tools），把写进正文的调用解析出来执行。
+		turn2, err := b.model.Complete(ctx, msgs, withTools)
+		if err != nil {
+			return "", err
+		}
+		turn2 = recoverLeaked(turn2)
+		if len(turn2.ToolCalls) > 0 {
+			stop, confirmPreview, _, err := b.applyToolCalls(ctx, key, now, turn2.ToolCalls)
 			if err != nil {
 				return "", err
 			}
-			if len(turn2.ToolCalls) == 0 && hasToolMarkup(turn2.Content) {
-				turn2.Content = stripToolMarkup(turn2.Content)
-				if strings.TrimSpace(turn2.Content) == "" {
-					turn2.Content = leakedCallNotice
-				}
+			if stop && confirmPreview != "" {
+				final = confirmPreview
+			} else {
+				final = replyToolRoundsExhausted
 			}
+		} else {
 			final = turn2.Content
-			if strings.TrimSpace(final) == "" && strings.TrimSpace(turn.Content) != "" {
-				final = turn.Content
-			}
-			break
 		}
 	}
 

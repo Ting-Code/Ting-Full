@@ -210,3 +210,74 @@ func TestDocLookupGuideGenericAndNoIDs(t *testing.T) {
 		}
 	}
 }
+
+// 取自 2026-12-21 11:15 回放「你给冉丽发你好」时模型的真实输出：
+// 6 轮工具调用用完后，旧代码关掉 tools 再要一次总结，模型就把下一步调用以 DSML 写进了正文。
+// 群 ID 已换成示例值。
+const leakedAfterRounds = "\n\n<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"im\", \"+chat-members-list\", \"--chat-id\", \"oc_example0000000000000000000000\", \"--page-all\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+
+func cliCall(id, args string) turnResult {
+	return turnResult{ToolCalls: []toolCall{{ID: id, Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: args}}}}
+}
+
+func TestLeakedCallAfterRoundLimitIsExecuted(t *testing.T) {
+	cli := &fakeCLI{out: "{\"items\":[]}", help: testHelp}
+	turns := []turnResult{}
+	for i := 0; i < 6; i++ {
+		turns = append(turns, cliCall("c"+string(rune('0'+i)), `{"args":["im","+chat-list"]}`))
+	}
+	turns = append(turns,
+		turnResult{Content: leakedAfterRounds},
+		cliCall("send", `{"args":["im","+messages-send","--user-id","ou_example","--text","你好"]}`),
+	)
+	model := &recordingModel{turns: turns}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_rounds1", "text", "{\"text\":\"你给冉丽发你好\"}"))
+	bot.Wait()
+	ran := false
+	for _, c := range cli.executed() {
+		if strings.Contains(strings.Join(c, " "), "+chat-members-list") {
+			ran = true
+		}
+		if strings.Contains(strings.Join(c, " "), "+messages-send") {
+			t.Fatalf("send must wait for confirm: %#v", cli.calls)
+		}
+	}
+	if !ran {
+		t.Fatalf("leaked call after round limit should be executed: %#v", cli.calls)
+	}
+	for i, f := range model.flags {
+		if !f {
+			t.Fatalf("request %d was made without tools", i)
+		}
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || !strings.Contains(got[0], "确认") || got[0] == leakedCallNotice || hasToolMarkup(got[0]) {
+		t.Fatalf("reply %#v", got)
+	}
+}
+
+func TestLeakedSendAfterRoundLimitStillNeedsConfirm(t *testing.T) {
+	cli := &fakeCLI{out: "sent", help: testHelp}
+	turns := []turnResult{}
+	for i := 0; i < 6; i++ {
+		turns = append(turns, cliCall("c"+string(rune('0'+i)), `{"args":["im","+chat-list"]}`))
+	}
+	leakedSend := "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name=\"run_lark_cli\">\n<｜｜DSML｜｜ parameter name=\"args\" string=\"false\">[\"im\", \"+messages-send\", \"--user-id\", \"ou_example\", \"--text\", \"你好\"]</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+	turns = append(turns, turnResult{Content: leakedSend})
+	model := &recordingModel{turns: turns}
+	reply := &recordingReply{}
+	bot := newTestBot(model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_rounds2", "text", "{\"text\":\"你给冉丽发你好\"}"))
+	bot.Wait()
+	for _, c := range cli.executed() {
+		if strings.Contains(strings.Join(c, " "), "+messages-send") {
+			t.Fatalf("send must wait for confirm: %#v", cli.calls)
+		}
+	}
+	got := reply.snapshot()
+	if len(got) != 1 || !strings.Contains(got[0], "确认") || hasToolMarkup(got[0]) {
+		t.Fatalf("reply %#v", got)
+	}
+}

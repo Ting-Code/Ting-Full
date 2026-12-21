@@ -14,13 +14,13 @@
 
 ### 飞书 CLI 工具
 
-模型可以调用唯一工具 `run_lark_cli`。程序用 `exec` 直接跑 `LARK_CLI_PATH` 指向的二进制，并强制 `--as bot`，不是用户身份，也不会开 shell。
+模型可以调用 `run_lark_cli` 和 `update_long_term_memory`。程序用 `exec` 直接跑 `LARK_CLI_PATH` 指向的二进制，并强制 `--as bot`，不是用户身份，也不会开 shell。
 
-- **直接执行（读）**：列群/搜群、群成员、读/搜消息、读/搜文档、知识库空间与节点、日历日程等白名单命令。
-- **先确认再执行（写）**：`im +messages-send`、`im +messages-reply`。机器人会先发确认文案；同一人在同一会话回复「确认」后才执行，「取消」则放弃。
-- **拒绝**：删除、改权限、裸 `api`、`auth`/`config`、带 shell 元字符的参数、`--profile`、`--yes` 等。
+- **直接执行（读）**：CLI 帮助里标为 `Risk: read` 的命令，以及查看帮助、`skills`、`schema`、`--dry-run` 预览。不按命令清单授权。
+- **先确认再执行（写）**：CLI 标为 `write` 或 `high-risk-write` 的命令，以及读不到风险等级的命令。机器人会先发确认文案；同一人在同一会话回复「确认」后才执行，「取消」则放弃。`high-risk-write` 只在确认后追加 `--yes`。
+- **拒绝**：按类别禁用 `auth`、`config`、`profile`、`update` 和裸 `api`；带 shell 元字符的参数、`--profile`。模型自带的 `--yes` 会被去掉。
 
-每条用户消息最多工具往返 `TOOL_MAX_ROUNDS` 次（默认 3）。同一人+同一会话保留最近几轮短上下文，便于确认衔接。
+每条用户消息最多工具往返 `TOOL_MAX_ROUNDS` 次（默认 6）。同一人+同一会话保留最近 24 条对话并写入磁盘，重启后仍可接上；另有按用户保存的长期记忆。
 
 服务器上需要事先放好 lark-cli 独立二进制（默认 `/opt/ting-claw/lark-cli`），并用**同一飞书应用**配置好 CLI 的 bot 身份；不要把个人用户登录拷到服务器。
 
@@ -51,11 +51,12 @@ set +a
 | `FEISHU_DOMAIN` | `feishu`（默认）或 `lark` |
 | `MODEL_BASE_URL` | OpenAI 兼容根地址 |
 | `MODEL_API_KEY` / `MODEL_NAME` | 模型密钥和模型名 |
-| `MODEL_TIMEOUT` / `MODEL_MAX_TOKENS` | 默认 `45s` / `1024` |
+| `MODEL_TIMEOUT` / `MODEL_MAX_TOKENS` | 默认 `120s` / `1024`。`MODEL_TIMEOUT` 是一条消息整轮处理（含多次工具往返）的总时限 |
 | `MODEL_SYSTEM_PROMPT` | 可选；填了会替换内置提示（内置已说明如何用工具） |
 | `LARK_CLI_PATH` | lark-cli 绝对路径，默认 `/opt/ting-claw/lark-cli` |
 | `LARK_CLI_TIMEOUT` | 单次 CLI 超时，默认 `30s` |
-| `TOOL_MAX_ROUNDS` | 每条消息工具往返上限，默认 `3` |
+| `TOOL_MAX_ROUNDS` | 每条消息工具往返上限，默认 `6`（可设 1 到 8） |
+| `CLAW_DATA_DIR` | 对话记录和长期记忆目录。默认 `/opt/ting-claw/lark-home/claw-data`（该目录不存在时退回用户配置目录）；填 `off` 只放内存 |
 | `LOG_LEVEL` | 默认 `info` |
 
 密钥只放环境变量。示例文件里全是占位符。
@@ -88,3 +89,12 @@ go build -trimpath -ldflags="-s -w" -o claw ./cmd/claw
 - 不把机器人放进网站进程，也不做 Docker 镜像
 - 不以用户身份跑 CLI；日历/部分文档若应用权限不足会失败
 - 不对接 Grok Bot
+
+## 飞书 CLI 与记忆
+
+- 不再维护按命令列举的白名单。模型可以先用 `lark-cli --help`、`<领域> --help`、`skills list/read`、`schema` 读 CLI 自带文档，再调用命令。
+- 程序按 CLI 在 `--help` 里标明的 `Risk:` 决定：`read` 直接执行；`write`、`high-risk-write` 先在飞书里请用户确认；读不到风险时按需要确认处理。
+- 始终 `--as bot`；拒绝 shell 元字符，按 argv 执行；不允许 `--profile`。模型自己带的 `--yes` 会被去掉，只有 `high-risk-write` 在用户回复「确认」后才追加 `--yes`。
+- 按类别禁用 `auth`、`config`、`profile`、`update` 和裸 `api`（查看它们的帮助除外）。
+- 每个用户+会话最近 24 条对话写入 `CLAW_DATA_DIR/history/`，保留 30 天，重启不丢。
+- 每个用户一个长期记忆文件 `CLAW_DATA_DIR/memory/<hash>.md`，最多约 3000 字，模型可用 `update_long_term_memory` 追加或删除。

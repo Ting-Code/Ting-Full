@@ -2,6 +2,7 @@ package claw
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -37,6 +38,8 @@ type Bot struct {
 	reply  replier
 	cli    cliRunner
 	memory *memoryStore
+	long   *longMemory
+	risks  *riskCache
 	dedup  *deduper
 	sem    chan struct{}
 	base   context.Context
@@ -60,13 +63,32 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	if cfg.ToolMaxRounds <= 0 {
 		cfg.ToolMaxRounds = defaultMaxRounds
 	}
+	mem := newMemoryStore()
+	var long *longMemory
+	if cfg.DataDir != "" {
+		if m, err := newPersistentMemoryStore(cfg.DataDir); err != nil {
+			log.Warn("对话记录目录不可写，改为只放内存", "dir", cfg.DataDir, "err", err.Error())
+		} else {
+			mem = m
+		}
+		if l, err := newLongMemory(cfg.DataDir); err != nil {
+			log.Warn("长期记忆目录不可写，改为只放内存", "dir", cfg.DataDir, "err", err.Error())
+			long, _ = newLongMemory("")
+		} else {
+			long = l
+		}
+	} else {
+		long, _ = newLongMemory("")
+	}
 	return &Bot{
 		log:    log,
 		cfg:    cfg,
 		model:  model,
 		reply:  reply,
 		cli:    cli,
-		memory: newMemoryStore(),
+		memory: mem,
+		long:   long,
+		risks:  newRiskCache(),
 		dedup:  newDeduper(10 * time.Minute),
 		sem:    make(chan struct{}, 1),
 		base:   base,
@@ -204,7 +226,13 @@ func (b *Bot) handleConfirmation(ctx context.Context, in incoming, key, text str
 		b.send(in, fmt.Sprintf(replyConfirmFail, "未配置飞书 CLI"))
 		return true
 	}
-	out, err := b.cli.Run(ctx, pending.Args)
+	out, err := b.cli.Run(ctx, confirmedArgs(pending))
+	if err != nil && exitCodeOf(err) == exitConfirmationRequired && !pending.NeedYes {
+		// CLI 自己要求高风险确认：用户已经确认过，按 CLI 提示补上 --yes 再执行一次。
+		cp := *pending
+		cp.NeedYes = true
+		out, err = b.cli.Run(ctx, confirmedArgs(&cp))
+	}
 	if err != nil {
 		msg := fmt.Sprintf(replyConfirmFail, err.Error())
 		b.memory.append(key, now,
@@ -226,7 +254,13 @@ func (b *Bot) handleConfirmation(ctx context.Context, in incoming, key, text str
 func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
-	msgs = append(msgs, chatMessage{Role: "system", Content: b.cfg.SystemPrompt})
+	sys := b.cfg.SystemPrompt
+	if notes := b.long.Read(openIDFromKey(key)); notes != "" {
+		sys += "\n\n当前用户的长期记忆：\n" + notes
+	} else {
+		sys += "\n\n当前用户还没有长期记忆。"
+	}
+	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
 	msgs = append(msgs, hist...)
 	msgs = append(msgs, chatMessage{Role: "user", Content: userText})
 
@@ -290,60 +324,89 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 
 func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, calls []toolCall) (stop bool, confirmPreview string, out []chatMessage, err error) {
 	out = make([]chatMessage, 0, len(calls))
+	toolMsg := func(id, content string) chatMessage {
+		return chatMessage{Role: "tool", ToolCallID: id, Content: redactSecrets(content)}
+	}
 	for _, call := range calls {
-		args, perr := parseToolArgs(call.Function.Name, call.Function.Arguments)
-		if perr != nil {
-			out = append(out, chatMessage{
-				Role:       "tool",
-				ToolCallID: call.ID,
-				Content:    "工具参数错误: " + perr.Error(),
-			})
+		if call.Function.Name == toolNameMemory {
+			out = append(out, toolMsg(call.ID, b.applyMemoryTool(key, call.Function.Arguments)))
 			continue
 		}
-		switch classifyCLIArgs(args) {
+		args, perr := parseToolArgs(call.Function.Name, call.Function.Arguments)
+		if perr != nil {
+			out = append(out, toolMsg(call.ID, "工具参数错误: "+perr.Error()))
+			continue
+		}
+		ri := b.classify(ctx, args)
+		switch ri.Decision {
 		case toolDeny:
-			out = append(out, chatMessage{
-				Role:       "tool",
-				ToolCallID: call.ID,
-				Content:    "拒绝执行：该命令不在白名单，或属于删除/改权限/裸 api 等高风险操作。",
-			})
+			out = append(out, toolMsg(call.ID, "拒绝执行："+ri.Reason+"。"))
 		case toolConfirm:
 			preview := formatCLICmd(args)
-			b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, CreatedAt: now})
-			confirmPreview = fmt.Sprintf(replyConfirmAsk, preview)
-			out = append(out, chatMessage{
-				Role:       "tool",
-				ToolCallID: call.ID,
-				Content:    "需要用户确认后才会执行。已向用户发出确认请求，本轮不要假装已经执行。命令: " + preview,
-			})
+			b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, NeedYes: ri.NeedYes, CreatedAt: now})
+			confirmPreview = fmt.Sprintf(replyConfirmAsk, preview+riskNote(ri))
+			out = append(out, toolMsg(call.ID,
+				"需要用户确认后才会执行。已向用户发出确认请求，本轮不要假装已经执行。命令: "+preview))
 			stop = true
 			return stop, confirmPreview, out, nil
 		default:
 			if b.cli == nil {
-				out = append(out, chatMessage{
-					Role:       "tool",
-					ToolCallID: call.ID,
-					Content:    "飞书 CLI 未配置",
-				})
+				out = append(out, toolMsg(call.ID, "飞书 CLI 未配置"))
 				continue
 			}
 			result, rerr := b.cli.Run(ctx, args)
+			if rerr != nil && exitCodeOf(rerr) == exitConfirmationRequired {
+				// CLI 自己的高风险确认门禁：转为请用户确认，不自行加 --yes。
+				preview := formatCLICmd(args)
+				b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, NeedYes: true, CreatedAt: now})
+				confirmPreview = fmt.Sprintf(replyConfirmAsk, preview+"\n（飞书 CLI 标记为 high-risk-write）")
+				out = append(out, toolMsg(call.ID,
+					"飞书 CLI 要求确认（high-risk-write），尚未执行。已向用户发出确认请求，本轮不要假装已经执行。命令: "+preview))
+				stop = true
+				return stop, confirmPreview, out, nil
+			}
 			if rerr != nil {
-				out = append(out, chatMessage{
-					Role:       "tool",
-					ToolCallID: call.ID,
-					Content:    "执行失败: " + rerr.Error(),
-				})
+				out = append(out, toolMsg(call.ID, "执行失败: "+rerr.Error()))
 				continue
 			}
-			out = append(out, chatMessage{
-				Role:       "tool",
-				ToolCallID: call.ID,
-				Content:    result,
-			})
+			if result == "" {
+				result = "（命令执行成功，没有输出）"
+			}
+			out = append(out, toolMsg(call.ID, result))
 		}
 	}
 	return false, "", out, nil
+}
+
+func riskNote(ri riskInfo) string {
+	switch ri.Risk {
+	case "high-risk-write":
+		return "\n（飞书 CLI 标记为 high-risk-write）"
+	case "write":
+		return "\n（飞书 CLI 标记为 write）"
+	case "unknown":
+		return "\n（未能从飞书 CLI 帮助中确认风险等级，按需要确认处理）"
+	}
+	return ""
+}
+
+func (b *Bot) applyMemoryTool(key, raw string) string {
+	var ma memoryArgs
+	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &ma); err != nil {
+		return "工具参数错误: 不是合法 JSON"
+	}
+	res, err := b.long.Update(openIDFromKey(key), strings.TrimSpace(ma.Action), ma.Text)
+	if err != nil {
+		return "长期记忆未更新: " + err.Error()
+	}
+	return res
+}
+
+func openIDFromKey(key string) string {
+	if i := strings.Index(key, "\x1f"); i >= 0 {
+		return key[:i]
+	}
+	return key
 }
 
 func (b *Bot) send(in incoming, text string) {

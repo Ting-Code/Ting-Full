@@ -16,16 +16,20 @@ import (
 )
 
 const (
-	defaultModelTimeout   = 45 * time.Second
+	defaultModelTimeout   = 120 * time.Second
 	defaultModelMaxTokens = 1024
 	defaultCLITimeout     = 30 * time.Second
 	defaultLarkCLIPath    = "/opt/ting-claw/lark-cli"
 	defaultSystemPrompt   = "你是主人的私人飞书助手 Ting云bot。" +
-		"需要查飞书或发飞书消息时，调用工具 run_lark_cli，并按工具说明选择准确的 lark-cli 参数。" +
-		"读消息、列群与成员、读文档/知识库、看日历可以直接调用。" +
-		"发消息只会进入确认流程，不要假装已经发出。" +
-		"删除、改权限、裸 api 做不到；没有工具返回前，不要声称执行了命令。" +
+		"需要查飞书或操作飞书时，调用工具 run_lark_cli。飞书 CLI 的用法以它自带的文档为准：" +
+		"不熟悉的命令先用 --help、skills list/read 或 schema 查清命令、参数和身份要求，不要凭记忆猜参数。" +
+		"读操作可以直接执行；写入、发送、删除等操作会先请用户确认，用户确认前不要说已经完成。" +
+		"auth、config、profile、update 和裸 api 不可用。个别命令只支持用户身份，机器人身份做不到时如实说明。" +
+		"没有收到工具返回结果前，不要声称执行了命令；工具失败时如实说明失败原因。" +
+		"用户告诉你长期有效的信息（称呼、偏好、常用群或文档、固定口径）时，可以用 update_long_term_memory 记住。" +
 		"用中文简要回答；不确定时先用工具查，再根据结果回答。"
+
+	defaultDataParent = "/opt/ting-claw/lark-home"
 
 	maxInputRunes  = 8000
 	maxReplyRunes  = 4000
@@ -51,6 +55,9 @@ type Config struct {
 	CLITimeout    time.Duration
 	ToolMaxRounds int
 
+	// DataDir 保存对话记录和长期记忆。为空表示只放内存。
+	DataDir string
+
 	LogLevel slog.Level
 }
 
@@ -74,6 +81,7 @@ func Load() (Config, error) {
 		LarkCLIPath:     defaultLarkCLIPath,
 		CLITimeout:      defaultCLITimeout,
 		ToolMaxRounds:   defaultMaxRounds,
+		DataDir:         defaultDataDir(),
 		LogLevel:        slog.LevelInfo,
 	}
 
@@ -174,6 +182,15 @@ func Load() (Config, error) {
 			c.ToolMaxRounds = n
 		}
 	}
+	if v := strings.TrimSpace(os.Getenv("CLAW_DATA_DIR")); v != "" {
+		if strings.EqualFold(v, "off") {
+			c.DataDir = ""
+		} else if !filepath.IsAbs(v) || strings.Contains(v, "..") {
+			fail("CLAW_DATA_DIR 必须是绝对路径或 off")
+		} else {
+			c.DataDir = v
+		}
+	}
 	if v := strings.TrimSpace(os.Getenv("LOG_LEVEL")); v != "" {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			fail("LOG_LEVEL %s", err.Error())
@@ -184,6 +201,19 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("配置错误：%s", strings.Join(errs, "；"))
 	}
 	return c, nil
+}
+
+// defaultDataDir 默认把数据放在 lark-cli 配置目录下的 claw-data。
+// 服务器上 systemd 只允许 claw 写 /opt/ting-claw/lark-home，所以默认放在它下面。
+// 本机没有这个目录时，退回到用户配置目录；都不可用则只放内存。
+func defaultDataDir() string {
+	if st, err := os.Stat(defaultDataParent); err == nil && st.IsDir() {
+		return filepath.Join(defaultDataParent, "claw-data")
+	}
+	if base, err := os.UserConfigDir(); err == nil && base != "" {
+		return filepath.Join(base, "ting-claw")
+	}
+	return ""
 }
 
 // ToolsEnabled 为真时模型请求会带上飞书 CLI 工具。
@@ -274,6 +304,7 @@ func (c Config) LogArgs() []any {
 		"model", c.ModelName,
 		"lark_cli", c.LarkCLIPath != "",
 		"tool_rounds", c.ToolMaxRounds,
+		"data_dir", c.DataDir,
 	}
 }
 

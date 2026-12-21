@@ -3,20 +3,22 @@ package claw
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
 const (
 	toolNameRunLarkCLI = "run_lark_cli"
+	toolNameMemory     = "update_long_term_memory"
 
 	maxCLIArgs       = 32
 	maxCLIArgRunes   = 2000
 	maxCLIOutBytes   = 64 << 10
-	defaultMaxRounds = 3
+	defaultMaxRounds = 6
 )
 
-// toolDecision 是白名单判定结果。
+// toolDecision 是按飞书 CLI 自己标明的风险得出的判定结果，不依赖命令清单。
 type toolDecision int
 
 const (
@@ -25,54 +27,14 @@ const (
 	toolConfirm
 )
 
-type allowedCmd struct {
-	prefix   []string
-	decision toolDecision
-}
-
-// 只开放第一批飞书能力。发送消息要确认；删除、改权限、裸 api 一律拒绝。
-var allowedCommands = []allowedCmd{
-	{prefix: []string{"whoami"}, decision: toolAllow},
-
-	{prefix: []string{"im", "+chat-list"}, decision: toolAllow},
-	{prefix: []string{"im", "+chat-search"}, decision: toolAllow},
-	{prefix: []string{"im", "+chat-members-list"}, decision: toolAllow},
-	{prefix: []string{"im", "+chat-messages-list"}, decision: toolAllow},
-	{prefix: []string{"im", "+messages-mget"}, decision: toolAllow},
-	{prefix: []string{"im", "+messages-search"}, decision: toolAllow},
-	{prefix: []string{"im", "+threads-messages-list"}, decision: toolAllow},
-	{prefix: []string{"im", "+message-read-users"}, decision: toolAllow},
-
-	{prefix: []string{"im", "+messages-send"}, decision: toolConfirm},
-	{prefix: []string{"im", "+messages-reply"}, decision: toolConfirm},
-
-	{prefix: []string{"docs", "+fetch"}, decision: toolAllow},
-	{prefix: []string{"docs", "+search"}, decision: toolAllow},
-
-	{prefix: []string{"wiki", "+space-list"}, decision: toolAllow},
-	{prefix: []string{"wiki", "+node-list"}, decision: toolAllow},
-	{prefix: []string{"wiki", "+node-get"}, decision: toolAllow},
-	{prefix: []string{"wiki", "+member-list"}, decision: toolAllow},
-	{prefix: []string{"wiki", "spaces", "list"}, decision: toolAllow},
-	{prefix: []string{"wiki", "spaces", "get"}, decision: toolAllow},
-	{prefix: []string{"wiki", "spaces", "get_node"}, decision: toolAllow},
-	{prefix: []string{"wiki", "nodes", "list"}, decision: toolAllow},
-	{prefix: []string{"wiki", "members", "list"}, decision: toolAllow},
-
-	{prefix: []string{"calendar", "+agenda"}, decision: toolAllow},
-	{prefix: []string{"calendar", "+get"}, decision: toolAllow},
-	{prefix: []string{"calendar", "+search-event"}, decision: toolAllow},
-	{prefix: []string{"calendar", "+list-attendees"}, decision: toolAllow},
-	{prefix: []string{"calendar", "+freebusy"}, decision: toolAllow},
-	{prefix: []string{"calendar", "calendars", "list"}, decision: toolAllow},
-	{prefix: []string{"calendar", "calendars", "get"}, decision: toolAllow},
-	{prefix: []string{"calendar", "calendars", "primary"}, decision: toolAllow},
-	{prefix: []string{"calendar", "calendars", "search"}, decision: toolAllow},
-	{prefix: []string{"calendar", "events", "get"}, decision: toolAllow},
-	{prefix: []string{"calendar", "events", "search_event"}, decision: toolAllow},
-	{prefix: []string{"calendar", "events", "instance_view"}, decision: toolAllow},
-	{prefix: []string{"calendar", "event.attendees", "list"}, decision: toolAllow},
-	{prefix: []string{"calendar", "freebusys", "list"}, decision: toolAllow},
+// blockedCategories 按类别拦截：这些命令会改登录/配置凭据、切换或更新 CLI，
+// 或绕开 CLI 自己的命令与风险标注（裸 api）。只拦类别，不列举业务命令。
+var blockedCategories = map[string]string{
+	"auth":    "登录与凭据管理",
+	"config":  "CLI 配置与凭据管理",
+	"profile": "配置 profile 管理",
+	"update":  "CLI 自身更新",
+	"api":     "裸 api 调用（绕开 CLI 命令自带的风险标注）",
 }
 
 var shellMetaRunes = []rune{';', '|', '&', '$', '`', '(', ')', '<', '>', '\\', '\n', '\r'}
@@ -80,23 +42,15 @@ var shellMetaRunes = []rune{';', '|', '&', '$', '`', '(', ')', '<', '>', '\\', '
 func toolDefinitions() []toolDef {
 	desc := strings.Join([]string{
 		"通过飞书 CLI（lark-cli）以机器人身份查询或操作飞书。",
-		"args 是二进制之后的参数列表，不要写 --as（程序会强制 --as bot）。",
-		"只能使用白名单命令；白名单外的命令会被拒绝。",
-		"读操作可直接执行：查消息、列群与成员、读文档/知识库、看日历。",
-		"发消息（im +messages-send / +messages-reply）不会立刻执行，会先征求用户确认。",
-		"删除、改权限、裸 api、auth、config 不可用。",
-		"常用示例：",
-		"列群 [\"im\",\"+chat-list\"]；",
-		"搜群 [\"im\",\"+chat-search\",\"--query\",\"关键词\"]；",
-		"群成员 [\"im\",\"+chat-members-list\",\"--chat-id\",\"oc_xxx\"]；",
-		"读群消息 [\"im\",\"+chat-messages-list\",\"--chat-id\",\"oc_xxx\"]；",
-		"搜消息 [\"im\",\"+messages-search\",\"--query\",\"关键词\"]；",
-		"读文档 [\"docs\",\"+fetch\",\"--doc\",\"文档链接或token\"]；",
-		"搜文档 [\"docs\",\"+search\",\"--query\",\"关键词\"]；",
-		"知识库空间 [\"wiki\",\"+space-list\"]；",
-		"知识库节点 [\"wiki\",\"+node-list\",\"--space-id\",\"...\"]；",
-		"今日日程 [\"calendar\",\"+agenda\"]；",
-		"发消息需确认 [\"im\",\"+messages-send\",\"--chat-id\",\"oc_xxx\",\"--text\",\"内容\"]。",
+		"args 是 lark-cli 之后的参数列表，按 argv 逐项给出，不要写 --as（程序会强制 --as bot），不要写 --yes（确认参数只能在用户确认后由程序追加）。",
+		"用法以 CLI 自带文档为准，不要凭记忆猜命令或参数：",
+		"- [\"--help\"] 或 [\"<领域>\",\"--help\"] 浏览命令；[\"<领域>\",\"<命令>\",\"--help\"] 查看某条命令的参数、身份要求和 Risk；",
+		"- [\"skills\",\"list\"] 列出内置说明，[\"skills\",\"read\",\"<名称>\"] 或 [\"skills\",\"read\",\"<名称>/<文件路径>\"] 阅读说明；",
+		"- [\"schema\",\"<service.resource.method>\"] 查看接口参数、权限和示例。",
+		"调用不熟悉的命令前，先用上面的方式确认用法。每条命令的 --help 会标明 Risk: read | write | high-risk-write。",
+		"程序按 CLI 标明的风险执行：read 直接执行；write 和 high-risk-write 不会立刻执行，会先请用户在飞书里确认，用户回复「确认」后才执行；风险无法判断时也按需要确认处理。",
+		"auth、config、profile、update 和裸 api 不可用。",
+		"注意身份：个别命令只支持用户身份（--help 里 --as 只列出 user，例如 docs +search），机器人身份用不了，不要说可以。",
 		"没有真正收到工具返回结果前，不要声称已经执行了命令。",
 	}, "")
 	params := `{
@@ -105,20 +59,40 @@ func toolDefinitions() []toolDef {
     "args": {
       "type": "array",
       "items": {"type": "string"},
-      "description": "lark-cli 参数，例如 [\"im\",\"+chat-list\"] 或 [\"docs\",\"+fetch\",\"--doc\",\"<token或链接>\"]"
+      "description": "lark-cli 参数，例如 [\"im\",\"+messages-send\",\"--help\"] 先查用法，再按帮助里的参数调用"
     }
   },
   "required": ["args"],
   "additionalProperties": false
 }`
-	return []toolDef{{
-		Type: "function",
-		Function: toolDefFunction{
-			Name:        toolNameRunLarkCLI,
-			Description: desc,
-			Parameters:  json.RawMessage(params),
+	memParams := `{
+  "type": "object",
+  "properties": {
+    "action": {"type": "string", "enum": ["add", "remove"], "description": "add 追加一条长期记忆，remove 删除包含 text 的记忆"},
+    "text": {"type": "string", "description": "一条简短、长期有效的事实，例如称呼、常用群、固定口径"}
+  },
+  "required": ["action", "text"],
+  "additionalProperties": false
+}`
+	return []toolDef{
+		{
+			Type: "function",
+			Function: toolDefFunction{
+				Name:        toolNameRunLarkCLI,
+				Description: desc,
+				Parameters:  json.RawMessage(params),
+			},
 		},
-	}}
+		{
+			Type: "function",
+			Function: toolDefFunction{
+				Name: toolNameMemory,
+				Description: "维护当前用户的长期记忆（重启后仍保留）。只记录长期有效的信息，例如称呼、偏好、常用群或文档、固定口径；" +
+					"不要记录一次性内容、临时状态或任何密钥。已有的长期记忆会附在系统提示里，不需要再读取。",
+				Parameters: json.RawMessage(memParams),
+			},
+		},
+	}
 }
 
 type toolDef struct {
@@ -136,6 +110,11 @@ type runLarkArgs struct {
 	Args []string `json:"args"`
 }
 
+type memoryArgs struct {
+	Action string `json:"action"`
+	Text   string `json:"text"`
+}
+
 func parseToolArgs(name, raw string) ([]string, error) {
 	if name != toolNameRunLarkCLI {
 		return nil, fmt.Errorf("未知工具 %s", name)
@@ -151,6 +130,8 @@ func parseToolArgs(name, raw string) ([]string, error) {
 	return normalizeCLIArgs(parsed.Args)
 }
 
+// normalizeCLIArgs 校验参数并强制机器人身份。模型自己给的 --yes/-y 会被去掉，
+// 确认参数只在用户确认后由程序追加。
 func normalizeCLIArgs(args []string) ([]string, error) {
 	if len(args) == 0 {
 		return nil, fmt.Errorf("args 不能为空")
@@ -176,8 +157,8 @@ func normalizeCLIArgs(args []string) ([]string, error) {
 			continue
 		case a == "--profile" || strings.HasPrefix(a, "--profile="):
 			return nil, fmt.Errorf("不允许切换 profile")
-		case a == "--yes" || a == "-y":
-			return nil, fmt.Errorf("不允许自动确认高风险写操作")
+		case isYesFlag(a):
+			continue
 		}
 		out = append(out, a)
 	}
@@ -186,6 +167,10 @@ func normalizeCLIArgs(args []string) ([]string, error) {
 	}
 	out = append(out, "--as", "bot")
 	return out, nil
+}
+
+func isYesFlag(a string) bool {
+	return a == "--yes" || a == "-y" || strings.HasPrefix(a, "--yes=")
 }
 
 func validateCLIArg(a string) error {
@@ -206,48 +191,57 @@ func validateCLIArg(a string) error {
 	return nil
 }
 
-func classifyCLIArgs(args []string) toolDecision {
-	cmd := commandPrefix(args)
-	bestLen := -1
-	decision := toolDeny
-	for _, rule := range allowedCommands {
-		if !prefixMatch(cmd, rule.prefix) {
-			continue
+// commandPath 取参数开头连续的非选项词，作为命令路径，例如 [im +messages-send]。
+func commandPath(args []string) []string {
+	var path []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			break
 		}
-		if len(rule.prefix) > bestLen {
-			bestLen = len(rule.prefix)
-			decision = rule.decision
-		}
+		path = append(path, a)
 	}
-	return decision
+	return path
 }
 
-func commandPrefix(args []string) []string {
-	out := make([]string, 0, len(args))
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		if a == "--as" {
-			i++
-			continue
+func hasHelpFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--help" || a == "-h" || a == "--help=true" {
+			return true
 		}
-		if strings.HasPrefix(a, "--") {
-			continue
-		}
-		out = append(out, a)
 	}
-	return out
+	return false
 }
 
-func prefixMatch(args, prefix []string) bool {
-	if len(args) < len(prefix) {
-		return false
-	}
-	for i := range prefix {
-		if args[i] != prefix[i] {
-			return false
+func hasDryRunFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--dry-run" || a == "--dry-run=true" {
+			return true
 		}
 	}
-	return true
+	return false
+}
+
+// blockedCategory 返回被按类别拦截的原因；查看这些类别的帮助仍然允许。
+func blockedCategory(args []string) string {
+	path := commandPath(args)
+	if len(path) == 0 || hasHelpFlag(args) {
+		return ""
+	}
+	if path[0] == "help" {
+		return ""
+	}
+	return blockedCategories[path[0]]
+}
+
+var riskLine = regexp.MustCompile(`(?m)^\s*Risk:\s*(read|write|high-risk-write)\b`)
+
+// parseRisk 从 CLI 的 --help 输出里读取 Risk 标注。
+func parseRisk(help string) string {
+	m := riskLine.FindStringSubmatch(help)
+	if m == nil {
+		return ""
+	}
+	return m[1]
 }
 
 func formatCLICmd(args []string) string {

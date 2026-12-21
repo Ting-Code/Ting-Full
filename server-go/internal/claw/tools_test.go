@@ -12,9 +12,7 @@ func TestNormalizeCLIArgsForcesBotIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if classifyCLIArgs(got) != toolAllow {
-		t.Fatalf("decision %v args %#v", classifyCLIArgs(got), got)
-	}
+
 	joined := strings.Join(got, " ")
 	if strings.Contains(joined, "user") || !strings.Contains(joined, "--as bot") {
 		t.Fatalf("%#v", got)
@@ -22,12 +20,9 @@ func TestNormalizeCLIArgsForcesBotIdentity(t *testing.T) {
 }
 
 func TestParseToolArgsAndRejectShellMeta(t *testing.T) {
-	args, err := parseToolArgs(toolNameRunLarkCLI, `{"args":["docs","+fetch","--doc","docx_token"]}`)
+	_, err := parseToolArgs(toolNameRunLarkCLI, `{"args":["docs","+fetch","--doc","docx_token"]}`)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if classifyCLIArgs(args) != toolAllow {
-		t.Fatalf("%#v", args)
 	}
 	_, err = parseToolArgs(toolNameRunLarkCLI, `{"args":["im","+chat-list;rm","-rf"]}`)
 	if err == nil {
@@ -43,26 +38,79 @@ func TestParseToolArgsAndRejectShellMeta(t *testing.T) {
 	}
 }
 
-func TestAllowlistDenyDeleteAndAPI(t *testing.T) {
-	cases := []struct {
-		args []string
-		want toolDecision
-	}{
-		{[]string{"im", "+chat-list", "--as", "bot"}, toolAllow},
-		{[]string{"im", "+messages-send", "--chat-id", "oc_1", "--text", "hi", "--as", "bot"}, toolConfirm},
-		{[]string{"im", "+messages-reply", "--message-id", "om_1", "--text", "hi", "--as", "bot"}, toolConfirm},
-		{[]string{"im", "messages", "delete", "--message-id", "om_1", "--as", "bot"}, toolDeny},
-		{[]string{"api", "GET", "/open-apis/im/v1/chats", "--as", "bot"}, toolDeny},
-		{[]string{"docs", "+update", "--doc", "x", "--as", "bot"}, toolDeny},
-		{[]string{"wiki", "+member-remove", "--as", "bot"}, toolDeny},
-		{[]string{"drive", "permission", "update", "--as", "bot"}, toolDeny},
-		{[]string{"calendar", "+delete", "--as", "bot"}, toolDeny},
-		{[]string{"auth", "login", "--as", "bot"}, toolDeny},
-	}
-	for _, tc := range cases {
-		if got := classifyCLIArgs(tc.args); got != tc.want {
-			t.Fatalf("%v: got %v want %v", tc.args, got, tc.want)
+func TestBlockedCategoriesOnly(t *testing.T) {
+	for _, args := range [][]string{
+		{"api", "GET", "/open-apis/im/v1/chats", "--as", "bot"},
+		{"auth", "login", "--as", "bot"},
+		{"config", "init"},
+		{"profile", "use", "x"},
+		{"update"},
+	} {
+		if blockedCategory(args) == "" {
+			t.Fatalf("should block %v", args)
 		}
+	}
+	for _, args := range [][]string{
+		{"im", "messages", "delete", "--message-id", "om_1"},
+		{"docs", "+update"},
+		{"auth", "--help"},
+		{"help", "auth"},
+		{"skills", "read", "lark-shared"},
+	} {
+		if blockedCategory(args) != "" {
+			t.Fatalf("should not block by category %v", args)
+		}
+	}
+}
+
+func TestNormalizeStripsModelYes(t *testing.T) {
+	got, err := normalizeCLIArgs([]string{"im", "messages", "delete", "--message-id", "om_1", "--yes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range got {
+		if a == "--yes" {
+			t.Fatalf("model --yes must be stripped: %#v", got)
+		}
+	}
+	if !strings.HasSuffix(strings.Join(got, " "), "--as bot") {
+		t.Fatalf("%#v", got)
+	}
+}
+
+func TestRiskFromHelp(t *testing.T) {
+	cases := map[string]toolDecision{
+		"List chats\n\nRisk: read\n": toolAllow,
+		"Send\n\nRisk: write\n":      toolConfirm,
+		"Recall\n\nRisk: high-risk-write (requires explicit user confirmation)\n": toolConfirm,
+		"Usage:\n  lark-cli im [command]\n\nAvailable Commands:\n  chats list":    toolAllow,
+		"something without risk": toolConfirm,
+	}
+	for help, want := range cases {
+		if got := riskFromHelp(help).Decision; got != want {
+			t.Fatalf("%q: got %v want %v", help, got, want)
+		}
+	}
+	if !riskFromHelp("Risk: high-risk-write").NeedYes {
+		t.Fatal("high-risk needs yes after confirm")
+	}
+	if riskFromHelp("Risk: write").NeedYes {
+		t.Fatal("write must not add yes")
+	}
+	if riskFromHelp("Risk levels (read | write) appear\nAvailable Commands:").Risk != "doc" {
+		t.Fatal("group help")
+	}
+}
+
+func TestConfirmedArgsAddsYesOnlyForHighRisk(t *testing.T) {
+	p := &pendingAction{Args: []string{"im", "+messages-send", "--as", "bot"}}
+	if got := confirmedArgs(p); len(got) != 4 {
+		t.Fatalf("%d %q", len(got), got)
+	}
+	p.NeedYes = true
+	got := confirmedArgs(p)
+	if got[len(got)-1] != "--yes" {
+		t.Fatalf("%#v", got)
 	}
 }
 
@@ -75,20 +123,45 @@ func TestConfirmAndCancelText(t *testing.T) {
 	}
 }
 
+// fakeCLI 模拟 lark-cli：带 --help 的调用返回 help 里对应命令的帮助文本。
 type fakeCLI struct {
 	calls [][]string
 	out   string
 	err   error
+	help  map[string]string
 }
 
 func (f *fakeCLI) Run(_ context.Context, args []string) (string, error) {
 	cp := append([]string(nil), args...)
 	f.calls = append(f.calls, cp)
+	if hasHelpFlag(args) && f.help != nil {
+		if h, ok := f.help[strings.Join(commandPath(args), " ")]; ok {
+			return h, nil
+		}
+		return "Usage:\n\nAvailable Commands:\n", nil
+	}
 	return f.out, f.err
 }
 
+func (f *fakeCLI) executed() [][]string {
+	var out [][]string
+	for _, c := range f.calls {
+		if !hasHelpFlag(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+var testHelp = map[string]string{
+	"im +messages-send":  "Send a message\n\nRisk: write\n",
+	"im messages delete": "Recall message\n\nRisk: high-risk-write (requires explicit user confirmation)\n",
+	"im +chat-list":      "List chats\n\nRisk: read\n",
+	"docs +fetch":        "Fetch doc\n\nRisk: read\n",
+}
+
 func TestBotConfirmBeforeSend(t *testing.T) {
-	cli := &fakeCLI{out: `{"ok":true}`}
+	cli := &fakeCLI{out: `{"ok":true}`, help: testHelp}
 	model := &scriptedModel{turns: []turnResult{
 		{
 			Content: "准备发消息",
@@ -115,7 +188,7 @@ func TestBotConfirmBeforeSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	bot.Wait()
-	if len(cli.calls) != 0 {
+	if len(cli.executed()) != 0 {
 		t.Fatalf("send must wait for confirm, calls %#v", cli.calls)
 	}
 	got := reply.snapshot()
@@ -127,11 +200,11 @@ func TestBotConfirmBeforeSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	bot.Wait()
-	if len(cli.calls) != 1 {
+	if len(cli.executed()) != 1 {
 		t.Fatalf("expected one cli call, got %#v", cli.calls)
 	}
-	joined := strings.Join(cli.calls[0], " ")
-	if !strings.Contains(joined, "+messages-send") || !strings.Contains(joined, "--as bot") {
+	joined := strings.Join(cli.executed()[0], " ")
+	if !strings.Contains(joined, "+messages-send") || !strings.Contains(joined, "--as bot") || strings.Contains(joined, "--yes") {
 		t.Fatalf("%#v", cli.calls[0])
 	}
 	got = reply.snapshot()
@@ -140,8 +213,8 @@ func TestBotConfirmBeforeSend(t *testing.T) {
 	}
 }
 
-func TestBotDeniesDeleteWithoutRunning(t *testing.T) {
-	cli := &fakeCLI{out: "should-not-run"}
+func TestBotConfirmsHighRiskDeleteAndAddsYesAfterConfirm(t *testing.T) {
+	cli := &fakeCLI{out: "deleted", help: testHelp}
 	model := &scriptedModel{turns: []turnResult{
 		{
 			ToolCalls: []toolCall{{
@@ -149,17 +222,16 @@ func TestBotDeniesDeleteWithoutRunning(t *testing.T) {
 				Type: "function",
 				Function: toolCallFn{
 					Name:      toolNameRunLarkCLI,
-					Arguments: `{"args":["im","messages","delete","--message-id","om_x"]}`,
+					Arguments: `{"args":["im","messages","delete","--message-id","om_x","--yes"]}`,
 				},
 			}},
 		},
-		{Content: "我无法删除消息"},
 	}}
 	reply := &recordingReply{}
 	bot := NewWithCLI(context.Background(), Config{
 		OwnerOpenID:   "ou_owner",
 		LarkCLIPath:   "/opt/ting-claw/lark-cli",
-		ToolMaxRounds: 3,
+		ToolMaxRounds: 6,
 		SystemPrompt:  "test",
 		ModelTimeout:  5 * time.Second,
 	}, discardLog(), model, reply, cli)
@@ -167,11 +239,37 @@ func TestBotDeniesDeleteWithoutRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	bot.Wait()
-	if len(cli.calls) != 0 {
-		t.Fatalf("delete must not run: %#v", cli.calls)
+	if len(cli.executed()) != 0 {
+		t.Fatalf("delete must wait for confirm: %#v", cli.calls)
 	}
 	got := reply.snapshot()
-	if len(got) != 1 || got[0] != "我无法删除消息" {
+	if len(got) != 1 || !strings.Contains(got[0], "确认") || !strings.Contains(got[0], "high-risk-write") {
+		t.Fatalf("%#v", got)
+	}
+	if err := bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_del2", "text", `{"text":"确认"}`)); err != nil {
+		t.Fatal(err)
+	}
+	bot.Wait()
+	ex := cli.executed()
+	if len(ex) != 1 || ex[0][len(ex[0])-1] != "--yes" {
+		t.Fatalf("after confirm high-risk should append --yes: %#v", cli.calls)
+	}
+}
+
+func TestBotRunsReadDirectly(t *testing.T) {
+	cli := &fakeCLI{out: `{"ok":true}`, help: testHelp}
+	model := &scriptedModel{turns: []turnResult{
+		{ToolCalls: []toolCall{{ID: "c1", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: `{"args":["im","+chat-list"]}`}}}},
+		{Content: "你在 1 个群里"},
+	}}
+	reply := &recordingReply{}
+	bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", LarkCLIPath: "/x", ToolMaxRounds: 6, SystemPrompt: "test", ModelTimeout: 5 * time.Second}, discardLog(), model, reply, cli)
+	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_r1", "text", `{"text":"我在哪些群"}`))
+	bot.Wait()
+	if len(cli.executed()) != 1 {
+		t.Fatalf("read should run directly: %#v", cli.calls)
+	}
+	if got := reply.snapshot(); len(got) != 1 || got[0] != "你在 1 个群里" {
 		t.Fatalf("%#v", got)
 	}
 }

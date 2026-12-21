@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -14,6 +15,25 @@ import (
 type cliRunner interface {
 	Run(ctx context.Context, args []string) (string, error)
 }
+
+// cliExitError 带上飞书 CLI 的退出码。退出码 10 表示高风险写操作等待确认。
+type cliExitError struct {
+	Code int
+	Msg  string
+}
+
+func (e *cliExitError) Error() string { return e.Msg }
+
+// exitCodeOf 返回错误里的退出码，没有则为 0。
+func exitCodeOf(err error) int {
+	var ce *cliExitError
+	if errors.As(err, &ce) {
+		return ce.Code
+	}
+	return 0
+}
+
+const exitConfirmationRequired = 10
 
 type larkCLI struct {
 	bin     string
@@ -63,7 +83,12 @@ func (c *larkCLI) Run(ctx context.Context, args []string) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("飞书 CLI 失败: %s", truncateBytes(msg, 2000))
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		}
+		return "", &cliExitError{Code: code, Msg: fmt.Sprintf("飞书 CLI 失败: %s", truncateBytes(msg, 2000))}
 	}
 	if out == "" && errText != "" {
 		return errText, nil
@@ -122,4 +147,11 @@ func truncateBytes(s string, max int) string {
 
 func isUTF8Start(b byte) bool {
 	return b&0xC0 != 0x80
+}
+
+var secretField = regexp.MustCompile(`(?i)("(?:app_secret|appSecret|access_token|tenant_access_token|user_access_token|refresh_token|client_secret)"\s*:\s*")[^"]*(")`)
+
+// redactSecrets 去掉 CLI 输出里可能出现的密钥字段值。
+func redactSecrets(s string) string {
+	return secretField.ReplaceAllString(s, "${1}[redacted]${2}")
 }

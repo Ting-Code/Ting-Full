@@ -527,6 +527,8 @@ Java 高效写法 / 工具提效（Stream、Lombok、校验、IDEA 等）。**�
 
 **资料：** `docs/origin/agentic-ai/`（Datawhale 中文翻译+实验）。**先修：** 建议 G1；G2 可并行或紧前。
 
+**落地对照：** 个人云助理 `server-go/cmd/claw`（飞书为渠道之一）。学 G3 时对照 [claw README「学习与演进」](../../server-go/cmd/claw/README.md)，取其精华优化助理；`docs/origin/` 下 Python lab 仅本机对照，不往小云装。
+
 
 | 课 | 知识点 | 星 | 进度 | 对照 |
 |----|--------|----|------|------|

@@ -30,7 +30,8 @@ type completer interface {
 	Complete(ctx context.Context, messages []chatMessage, withTools bool) (turnResult, error)
 }
 
-// Bot 先确认飞书事件，再在后台调用模型；模型可通过受控 CLI 工具操作飞书。
+// Bot 是个人云助理的运行时：先确认渠道事件，再在后台调用模型。
+// 当前渠道为飞书；模型可通过受控 CLI 工具操作飞书（飞书是功能之一，不是助理的全部定义）。
 type Bot struct {
 	log    *slog.Logger
 	cfg    Config

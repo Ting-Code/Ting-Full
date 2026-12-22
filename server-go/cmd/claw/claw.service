@@ -6,7 +6,7 @@
 # sudo systemctl daemon-reload && sudo systemctl enable --now ting-claw
 
 [Unit]
-Description=Ting claw Feishu long connection
+Description=Ting claw personal cloud assistant (Feishu is one channel)
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=300

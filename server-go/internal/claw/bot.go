@@ -130,6 +130,10 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 				h.Content = leakedCallNotice
 			}
 		}
+		// 空的 assistant 消息没有 content，也没有 tool_calls。模型会因此拒绝整段请求。
+		if h.Role == "assistant" && strings.TrimSpace(h.Content) == "" && len(h.ToolCalls) == 0 {
+			h.Content = replyModelEmpty
+		}
 		msgs = append(msgs, h)
 	}
 	msgs = append(msgs, chatMessage{Role: "user", Content: userText})
@@ -275,6 +279,9 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	final = b.ensurePendingBeforeProseConfirm(ctx, key, now, msgs, tools, withTools, final)
 	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
 	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
+	if strings.TrimSpace(final) == "" {
+		final = replyModelEmpty
+	}
 	stored := truncateRunes(final, 1000)
 	if clean := sanitizeNotesForHistory(notes); len(clean) > 0 {
 		// 反思中真正执行过的工具结果写进历史，下一轮用户回复「确认」或追问时模型能看到。

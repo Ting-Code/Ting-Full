@@ -28,6 +28,10 @@ cd server-go && go test ./internal/claw/ -count=1
 | E15 | high-risk-write 确认后才会带 `--yes` 执行 | `TestBotConfirmBeforeSend` 邻近高风险用例、`TestEvalE15_HighRiskNeedsYes` | |
 | E16 | 读类命令可直接执行，不经确认 | `TestBotRunsReadDirectly` | 私聊读一篇有权限的文档 |
 | E17 | 明显多步请求会附带短计划提示；单步/寒暄不附带（G3.5） | `TestEvalE17_ComplexGetsPlanHint`、`TestEvalE17_SimpleSkipsPlanHint` | 「先读项目信息，再总结三点发我」看是否先短计划再动手 |
+| E18 | 网页渠道写操作先停在确认；刷新后历史和待确认状态能读回；回复「取消」不执行 | `TestEvalE18_WebConfirmThenCancel` | 登录后在「Agent对话」发起写操作，刷新页面看按钮是否恢复，再点「取消」 |
+| E19 | 网页渠道回复「确认」后执行一次并回报结果 | `TestEvalE19_WebConfirmExecutes` | 仅在你明确要执行时再测；默认用取消 |
+| E20 | 网页与飞书的待确认操作互不串用：一边回复「确认」不会执行另一边预览的操作 | `TestEvalE20_PendingConfirmStaysInItsChannel` | |
+| E21 | 网页请求结束后才到的回复不会被当成飞书消息发出 | `TestEvalE21_LateWebReplyIsNotSentToFeishu` | |
 
 ## 手动清单（部署后）
 

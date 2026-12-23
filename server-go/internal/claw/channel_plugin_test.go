@@ -101,4 +101,7 @@ func TestSystemPromptIsCloudAssistant(t *testing.T) {
 	if !strings.Contains(defaultSystemPrompt, "飞书消息") {
 		t.Fatal("should mention Feishu as a channel")
 	}
+	if !strings.Contains(defaultSystemPrompt, "Agent对话") {
+		t.Fatal("should mention the web Agent chat page as a channel")
+	}
 }

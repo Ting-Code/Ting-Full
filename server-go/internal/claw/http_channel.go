@@ -53,11 +53,18 @@ func (m *muxReplier) ReplyText(ctx context.Context, to outbound) error {
 		}
 		return nil
 	}
+	if to.ChatType == webChatType {
+		// 网页请求已经结束（超时或断开）后才到的回复，没有接收方；不能当成飞书消息发出去。
+		return nil
+	}
 	if m.feishu == nil {
 		return fmt.Errorf("无回复渠道")
 	}
 	return m.feishu.ReplyText(ctx, to)
 }
+
+// webChatType 标记来自网页渠道的消息，用于把回复送回对应的 HTTP 请求。
+const webChatType = "web"
 
 type httpChatRequest struct {
 	Text      string `json:"text"`
@@ -167,7 +174,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		UserID:    userID,
 		SessionID: sessionID,
 		MessageID: messageID,
-		ChatType:  "web",
+		ChatType:  webChatType,
 		Text:      text,
 		Kind:      KindOK,
 	})

@@ -2,6 +2,7 @@ import { CommentOutlined, SendOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult } from '@app/shared';
 import { App, Button, Card, Input, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
+import { MarkdownView } from './MarkdownView';
 
 type ChatItem = {
   id: string;
@@ -121,7 +122,7 @@ export default function AgentChatPage() {
             <div
               style={{
                 maxWidth: '78%',
-                whiteSpace: 'pre-wrap',
+                whiteSpace: item.role === 'user' ? 'pre-wrap' : 'normal',
                 wordBreak: 'break-word',
                 padding: '10px 14px',
                 borderRadius: 10,
@@ -129,7 +130,7 @@ export default function AgentChatPage() {
                 color: item.role === 'user' ? '#fff' : 'rgba(0,0,0,0.88)',
               }}
             >
-              {item.text}
+              {item.role === 'assistant' ? <MarkdownView text={item.text} /> : item.text}
             </div>
           </div>
         ))}

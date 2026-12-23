@@ -68,15 +68,17 @@ docker compose up -d --build
 
 ## claw
 
-`cmd/claw` 是另一个二进制，飞书长连接收消息、转给外部模型再回复。说明见 [`cmd/claw/README.md`](cmd/claw/README.md)。
+`cmd/claw` 是另一个二进制，个人云助理（当前以飞书为渠道之一：长连接收消息、受控 lark-cli、外部模型）。说明见 [`cmd/claw/README.md`](cmd/claw/README.md)。
 
 网站进程不会启动它，也不读取它的飞书或模型环境变量。不要把它和本服务的 `.env` 混在一起。
+
+边学边优化：见 [cmd/claw/README.md](cmd/claw/README.md)「学习与演进」；主笔记 [docs/notes/大模型应用.md](../docs/notes/大模型应用.md)（G3 Agentic）。
 
 ## 目录
 
 ```
 cmd/server          网站入口
-cmd/claw            飞书长连接（独立进程）
+cmd/claw            个人云助理（独立进程；飞书为当前渠道之一）
 internal/
   app               路由装配
   auth              登录 / CLI / 设备码 / 个人资料
@@ -85,7 +87,7 @@ internal/
   security          会话、权限、CSRF、限流
   audit             异步审计日志
   store             MySQL / Redis / 雪花 / 迁移
-  claw              飞书长连接与模型回复（仅 cmd/claw 使用）
+  claw              个人云助理核心（模型/记忆/工具；渠道适配目前含飞书）
   httpx / jsonx / config / web
 migrations/         与 Java Flyway 逐字节一致的 SQL
 ```

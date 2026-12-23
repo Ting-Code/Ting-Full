@@ -31,7 +31,8 @@ type completer interface {
 	Complete(ctx context.Context, messages []chatMessage, withTools bool) (turnResult, error)
 }
 
-// Bot 先确认飞书事件，再在后台调用模型；模型可通过受控 CLI 工具操作飞书。
+// Bot 是个人云助理的运行时：先确认渠道事件，再在后台调用模型。
+// 当前渠道为飞书；模型可通过受控 CLI 工具操作飞书（飞书是功能之一，不是助理的全部定义）。
 type Bot struct {
 	log    *slog.Logger
 	cfg    Config
@@ -180,21 +181,35 @@ func (b *Bot) handle(in incoming) {
 		return
 	}
 
+	b.log.Info("开始处理",
+		"message_id", in.messageID,
+		"chat_type", in.chatType,
+		"chars", len([]rune(text)),
+		"tools", b.cfg.ToolsEnabled() && b.cli != nil,
+		"max_rounds", b.cfg.ToolMaxRounds,
+	)
+	started := time.Now()
 	answer, err := b.runTurn(ctx, key, text, now)
 	if err != nil {
 		if b.base.Err() != nil {
 			b.log.Info("已停止，放弃回复", "message_id", in.messageID)
 			return
 		}
-		b.log.Error("模型请求失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()))
+		b.log.Error("模型请求失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()), "elapsed_ms", time.Since(started).Milliseconds())
 		b.send(in, replyModelFail)
 		return
 	}
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
+		b.log.Info("回合结束", "message_id", in.messageID, "empty", true, "elapsed_ms", time.Since(started).Milliseconds())
 		b.send(in, replyModelEmpty)
 		return
 	}
+	b.log.Info("回合结束",
+		"message_id", in.messageID,
+		"reply_chars", len([]rune(answer)),
+		"elapsed_ms", time.Since(started).Milliseconds(),
+	)
 	b.send(in, truncateRunes(answer, maxReplyRunes))
 }
 
@@ -330,10 +345,17 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		}
 		turn = recoverLeaked(turn)
 		if len(turn.ToolCalls) == 0 {
+			b.log.Info("模型回合", "round", round+1, "tool_calls", 0, "reply_chars", len([]rune(strings.TrimSpace(turn.Content))))
 			final = turn.Content
 			finished = true
 			break
 		}
+
+		names := make([]string, 0, len(turn.ToolCalls))
+		for _, c := range turn.ToolCalls {
+			names = append(names, c.Function.Name)
+		}
+		b.log.Info("模型回合", "round", round+1, "tool_calls", len(turn.ToolCalls), "tools", strings.Join(names, ","))
 
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: turn.Content, ToolCalls: turn.ToolCalls})
 
@@ -343,6 +365,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		}
 		msgs = append(msgs, toolMsgs...)
 		if stop {
+			b.log.Info("工具回合停止", "round", round+1, "reason", "confirm_or_gate")
 			if confirmPreview != "" {
 				final = confirmPreview
 			} else if strings.TrimSpace(turn.Content) != "" {
@@ -361,6 +384,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	}
 	if !finished {
 		// 延续轮数也用完了：再问一次（仍带 tools），把写进正文的调用解析出来执行。
+		b.log.Info("工具轮次用尽，继续带工具再问一次", "rounds", limit)
 		turn2, err := b.model.Complete(ctx, msgs, withTools)
 		if err != nil {
 			return "", err
@@ -403,6 +427,7 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 	}
 	for _, call := range calls {
 		if call.Function.Name == toolNameMemory {
+			b.log.Info("工具", "name", toolNameMemory, "decision", "run")
 			out = append(out, toolMsg(call.ID, b.applyMemoryTool(key, call.Function.Arguments)))
 			continue
 		}
@@ -414,9 +439,11 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 		ri := b.classify(ctx, args)
 		switch ri.Decision {
 		case toolDeny:
+			b.log.Info("工具", "name", call.Function.Name, "decision", "deny", "reason", ri.Reason, "cmd", formatCLICmd(args))
 			out = append(out, toolMsg(call.ID, "拒绝执行："+ri.Reason+"。"))
 		case toolConfirm:
 			preview := formatCLICmd(args)
+			b.log.Info("工具", "name", call.Function.Name, "decision", "confirm", "risk", ri.Risk, "cmd", preview)
 			b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, NeedYes: ri.NeedYes, CreatedAt: now})
 			confirmPreview = fmt.Sprintf(replyConfirmAsk, preview+riskNote(ri))
 			out = append(out, toolMsg(call.ID,
@@ -425,9 +452,11 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 			return stop, confirmPreview, out, nil
 		default:
 			if b.cli == nil {
+				b.log.Info("工具", "name", call.Function.Name, "decision", "deny", "reason", "cli_missing")
 				out = append(out, toolMsg(call.ID, "飞书 CLI 未配置"))
 				continue
 			}
+			b.log.Info("工具", "name", call.Function.Name, "decision", "run", "risk", ri.Risk, "cmd", formatCLICmd(args))
 			result, rerr := b.cli.Run(ctx, args)
 			if rerr != nil && exitCodeOf(rerr) == exitConfirmationRequired {
 				// CLI 自己的高风险确认门禁：转为请用户确认，不自行加 --yes。

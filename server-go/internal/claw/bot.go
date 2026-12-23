@@ -412,10 +412,17 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			final = leakedCallNotice
 		}
 	}
+	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
+	final, _, notes := b.reflect(ctx, key, now, msgs, final, withTools)
+	stored := truncateRunes(final, 1000)
+	if len(notes) > 0 {
+		// 反思中真正执行过的工具结果写进历史，下一轮用户回复「确认」或追问时模型能看到。
+		stored = truncateRunes(final+"\n（上一轮工具返回："+strings.Join(notes, "；")+"）", 1600)
+	}
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
 	b.memory.append(key, now,
 		chatMessage{Role: "user", Content: userText},
-		chatMessage{Role: "assistant", Content: truncateRunes(final, 1000)},
+		chatMessage{Role: "assistant", Content: stored},
 	)
 	return final, nil
 }

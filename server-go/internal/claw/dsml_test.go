@@ -164,13 +164,14 @@ func TestUnparsableMarkupRetriesOnce(t *testing.T) {
 func TestMarkupNeverReachesUser(t *testing.T) {
 	cli := &fakeCLI{out: "ok", help: testHelp}
 	broken := "<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="
-	model := &recordingModel{turns: []turnResult{{Content: broken}, {Content: broken}}}
+	// 第三次是失败后的一轮反思；反思仍失败时保留原来的提示。
+	model := &recordingModel{turns: []turnResult{{Content: broken}, {Content: broken}, {Content: broken}}}
 	reply := &recordingReply{}
 	bot := newTestBot(model, reply, cli)
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_dsml4", "text", "{\"text\":\"看看\"}"))
 	bot.Wait()
-	if len(model.requests) != 2 {
-		t.Fatalf("retry only once, got %d requests", len(model.requests))
+	if len(model.requests) != 3 {
+		t.Fatalf("retry once plus one reflection, got %d requests", len(model.requests))
 	}
 	got := reply.snapshot()
 	if len(got) != 1 || hasToolMarkup(got[0]) || strings.Contains(got[0], "DSML") || got[0] != leakedCallNotice {

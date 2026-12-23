@@ -1,0 +1,415 @@
+{
+  "ok": true,
+  "identity": "bot",
+  "data": {
+    "has_more": false,
+    "page_token": "{\"Mode\":0,\"GeoStrategyInfos\":{\"eu_nc\":{\"Mode\":0,\"Size\":20,\"Offset\":18,\"PreviousOffset\":0,\"Total\":18,\"strategies_infos\":[{\"strategies\":{},\"before_current_strategy_have_recalled_count\":0},{\"strategies\":{},\"before_current_strategy_have_recalled_count\":18}],\"last_strategy_infos\":{\"strategies\":{},\"before_current_strategy_have_recalled_count\":0},\"search_cold\":true}},\"size\":20,\"offset\":18,\"total\":18,\"shown_recordids_cache_Key\":\"7720561920415206337_b2c16ed6-947d-4dc2-af40-e7b320708e2c_1798013715954374735\",\"search_cold\":true}",
+    "results": [
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1610600668,
+          "create_time_iso": "2021-01-14T13:04:28+08:00",
+          "doc_types": "SHEET",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "张小力",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":3,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":91}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1621845481,
+          "update_time_iso": "2021-05-24T16:38:01+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e本",
+        "title_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e本"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1744879022,
+          "create_time_iso": "2025-04-17T16:37:02+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "飞书多维表格",
+          "icon_info": "{\"type\":2,\"key\":\"purePurple_filledBaseV2.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":129}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "飞书多维表格",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1764857849,
+          "update_time_iso": "2025-12-04T22:17:29+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "",
+        "title_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e管理"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1631190717,
+          "create_time_iso": "2021-09-09T20:31:57+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":76}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1779866836,
+          "update_time_iso": "2026-05-27T15:27:16+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "",
+        "title_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e管理（新增双向关联）"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1672754255,
+          "create_time_iso": "2023-01-03T21:57:35+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":49}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1672754255,
+          "update_time_iso": "2023-01-03T21:57:35+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "收益支出分组 收支类型看板 个人\u003ch\u003e记账\u003c/h\u003e表 种类 固定工资 生活日用 兼职工资 房租",
+        "title_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1745414468,
+          "create_time_iso": "2025-04-23T21:21:08+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "飞书多维表格",
+          "icon_info": "{\"type\":2,\"key\":\"purePurple_filledBaseV2.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":15}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "飞书多维表格",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1745414470,
+          "update_time_iso": "2025-04-23T21:21:10+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "收支类型看板 个人\u003ch\u003e记账\u003c/h\u003e表 收益支出分组 种类 固定工资 生活日用 兼职工资 房租",
+        "title_highlighted": "个人\u003ch\u003e记账\u003c/h\u003e"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1694242077,
+          "create_time_iso": "2023-09-09T14:47:57+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":2,\"key\":\"orange_departure.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":10}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1694242077,
+          "update_time_iso": "2023-09-09T14:47:57+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "🏝 旅行\u003ch\u003e记账\u003c/h\u003e收集表 数据明细 金额 其他说明 提交时间 费用类型 交通 住宿",
+        "title_highlighted": "旅行\u003ch\u003e记账\u003c/h\u003e收集表"
+      },
+      {
+        "entity_type": "WIKI",
+        "result_meta": {
+          "create_time": 1796284462,
+          "create_time_iso": "2026-12-03T15:54:22+08:00",
+          "doc_types": "DOCX",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "谢总",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":22,\"obj_sub_type\":100,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":146}",
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "谢总",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1798003880,
+          "update_time_iso": "2026-12-23T13:31:20+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "本页是「\u003ch\u003e记账\u003c/h\u003e」目录的入口和总结。",
+        "title_highlighted": "\u003ch\u003e记账\u003c/h\u003e"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1699879743,
+          "create_time_iso": "2023-11-13T20:49:03+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":2,\"key\":\"orange_departure.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":25}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1699879744,
+          "update_time_iso": "2023-11-13T20:49:04+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "🏝 旅行\u003ch\u003e记账\u003c/h\u003e收集表 数据明细 费用类型 交通 住宿 餐饮 门票 购物 其他 其他说明",
+        "title_highlighted": "旅行\u003ch\u003e记账\u003c/h\u003e收集表"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1745414524,
+          "create_time_iso": "2025-04-23T21:22:04+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "飞书多维表格",
+          "icon_info": "{\"type\":2,\"key\":\"purePurple_filledBaseV2.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":30}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "飞书多维表格",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1745414529,
+          "update_time_iso": "2025-04-23T21:22:09+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "（双链）notion, obsidian等 工作1年存钱20w｜普通女生2023\u003ch\u003e记账\u003c/h\u003e本大公开",
+        "title_highlighted": "个人内容消费记录 \u0026amp; 管理 "
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1739168253,
+          "create_time_iso": "2025-02-10T14:17:33+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":45}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1780334694,
+          "update_time_iso": "2026-06-02T01:24:54+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "Dora小纸条：心善力弱，害人害己 【Numbers\u003ch\u003e记账\u003c/h\u003e模板】简洁高效自动化，同步微信支付宝",
+        "title_highlighted": "个人内容消费记录 \u0026amp; 管理 "
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1622636557,
+          "create_time_iso": "2021-06-02T20:22:37+08:00",
+          "doc_types": "SHEET",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "张小力",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":3,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":73}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1622636557,
+          "update_time_iso": "2021-06-02T20:22:37+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "9 理财\u003ch\u003e记账\u003c/h\u003e 每日\u003ch\u003e记账\u003c/h\u003e 31 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
+        "title_highlighted": "月度自律打卡表"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1785383069,
+          "create_time_iso": "2026-07-30T11:44:29+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":48}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1785405081,
+          "update_time_iso": "2026-07-30T17:51:21+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "...家 \u003ch\u003e记账\u003c/h\u003e人  书籍 健身课程 外卖+堂食 地铁+打车  全部收入 按类别看板 来源 金额 事项 \u003ch\u003e记账\u003c/h\u003e人",
+        "title_highlighted": "月度预算与支出记录"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1672757837,
+          "create_time_iso": "2023-01-03T22:57:17+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":110}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1672757837,
+          "update_time_iso": "2023-01-03T22:57:17+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "1月 收支项目 2月 季度总计 3月 水电 员工工资 原材料准备 快递费用  \u003ch\u003e记账\u003c/h\u003e凭证",
+        "title_highlighted": "餐饮单店业绩管理"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1739963115,
+          "create_time_iso": "2025-02-19T19:05:15+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":51}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1739963116,
+          "update_time_iso": "2025-02-19T19:05:16+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "岗位职责：1）负责基金产品及管理人每月\u003ch\u003e记账\u003c/h\u003e、报税并出具报表；2）协助风控部门计算与股东分配事宜相关财务数据",
+        "title_highlighted": "员工考试管理"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1764667797,
+          "create_time_iso": "2025-12-02T17:29:57+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "用户428564",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":2787}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1797848498,
+          "update_time_iso": "2026-12-21T18:21:38+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "...记与重复\u003ch\u003e记账\u003c/h\u003e  框架②；会议「台账录入要求」 【验收标准】每笔收支都有单据对应，无漏记、无重复\u003ch\u003e记账\u003c/h\u003e",
+        "title_highlighted": "产品导图"
+      },
+      {
+        "entity_type": "WIKI",
+        "result_meta": {
+          "create_time": 1796284748,
+          "create_time_iso": "2026-12-03T15:59:08+08:00",
+          "doc_types": "DOCX",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "谢总",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":22,\"obj_sub_type\":100,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":24}",
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "谢总",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1797407820,
+          "update_time_iso": "2026-12-16T15:57:00+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "处理\u003ch\u003e记账\u003c/h\u003e相关事务时，先读\u003ch\u003e记账\u003c/h\u003e入口，并遵守其中的非共用规范。",
+        "title_highlighted": "Agent规范"
+      },
+      {
+        "entity_type": "WIKI",
+        "result_meta": {
+          "create_time": 1797407668,
+          "create_time_iso": "2026-12-16T15:54:28+08:00",
+          "doc_types": "DOCX",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "谢总",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":22,\"obj_sub_type\":100,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":32}",
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "谢总",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1797583661,
+          "update_time_iso": "2026-12-18T16:47:41+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "同日\u003ch\u003e记账\u003c/h\u003e里有一笔「阿里云服务器 99 元」。",
+        "title_highlighted": "Ting-Full"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1616472184,
+          "create_time_iso": "2021-03-23T12:03:04+08:00",
+          "doc_types": "MINDNOTE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":11,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":222}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1632369202,
+          "update_time_iso": "2021-09-23T11:53:22+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "",
+        "title_highlighted": "假期出行\u003ch\u003e记账\u003c/h\u003e单"
+      }
+    ],
+    "total": 18
+  },
+  "meta": {
+    "count": 18
+  },
+  "_notice": {
+    "update": {
+      "command": "lark-cli update",
+      "current": "1.0.100",
+      "latest": "1.0.101",
+      "message": "lark-cli 1.0.101 available, current 1.0.100, run: lark-cli update"
+    }
+  }
+}

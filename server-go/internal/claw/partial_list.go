@@ -3,6 +3,7 @@ package claw
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -122,27 +123,50 @@ func usableListTitle(s string) bool {
 	return true
 }
 
+func cleanHighlightTitle(s string) string {
+	s = strings.ReplaceAll(s, "<h>", "")
+	s = strings.ReplaceAll(s, "</h>", "")
+	s = html.UnescapeString(s)
+	return strings.TrimSpace(s)
+}
+
 func extractListTitles(content string) []string {
+	titles, _ := extractListTitlesParsed(content)
+	return titles
+}
+
+// extractListTitlesParsed 返回标题，以及这份输出是否被识别成搜索/列表结果。
+// 识别失败时不要把「没解析出标题」说成权限内没有文档。
+func extractListTitlesParsed(content string) ([]string, bool) {
 	content = stripCLIHelpAppendix(content)
 	content = strings.TrimSpace(content)
 	if content == "" || toolResultFailed(content) {
-		return nil
+		return nil, false
 	}
 	var v any
-	if err := json.Unmarshal([]byte(content), &v); err != nil {
-		return nil
+	if err := json.Unmarshal([]byte(content), &v); err == nil {
+		var out []string
+		walkListTitles(v, &out)
+		return out, true
 	}
-	var out []string
-	walkListTitles(v, &out)
-	return out
+	if titles, ok := extractTableTitles(content); ok {
+		return titles, true
+	}
+	return nil, false
 }
 
 func walkListTitles(v any, out *[]string) {
 	switch t := v.(type) {
 	case map[string]any:
-		for _, key := range []string{"title", "name", "file_name", "doc_name", "node_name", "space_name"} {
-			if s, ok := t[key].(string); ok && usableListTitle(s) {
-				*out = append(*out, strings.TrimSpace(s))
+		if crossTenantResult(t) {
+			return
+		}
+		for _, key := range []string{"title", "name", "file_name", "doc_name", "node_name", "space_name", "title_highlighted"} {
+			if s, ok := t[key].(string); ok {
+				s = cleanHighlightTitle(s)
+				if usableListTitle(s) {
+					*out = append(*out, s)
+				}
 			}
 		}
 		for _, child := range t {
@@ -153,6 +177,134 @@ func walkListTitles(v any, out *[]string) {
 			walkListTitles(child, out)
 		}
 	}
+}
+
+func crossTenantResult(t map[string]any) bool {
+	meta, _ := t["result_meta"].(map[string]any)
+	if meta == nil {
+		return false
+	}
+	cross, _ := meta["is_cross_tenant"].(bool)
+	return cross
+}
+
+type tableCol struct {
+	start int
+	end   int
+}
+
+func displayWidth(s string) int {
+	w := 0
+	for _, r := range s {
+		w += runeDisplayWidth(r)
+	}
+	return w
+}
+
+func runeDisplayWidth(r rune) int {
+	if r == '\t' {
+		return 4
+	}
+	// 表格按终端显示宽度对齐。汉字之外，「」。“” 这类全角标点也占两列。
+	switch {
+	case r >= 0x1100 && r <= 0x115F,
+		r >= 0x2E80 && r <= 0xA4CF,
+		r >= 0xAC00 && r <= 0xD7A3,
+		r >= 0xF900 && r <= 0xFAFF,
+		r >= 0xFE10 && r <= 0xFE19,
+		r >= 0xFE30 && r <= 0xFE6F,
+		r >= 0xFF00 && r <= 0xFF60,
+		r >= 0xFFE0 && r <= 0xFFE6,
+		r >= 0x20000 && r <= 0x3FFFD:
+		return 2
+	}
+	return 1
+}
+
+func tableColumns(sep string) []tableCol {
+	var cols []tableCol
+	col := 0
+	start := -1
+	for _, r := range sep {
+		w := runeDisplayWidth(r)
+		if r == '─' {
+			if start < 0 {
+				start = col
+			}
+		} else if start >= 0 {
+			cols = append(cols, tableCol{start: start, end: col})
+			start = -1
+		}
+		col += w
+	}
+	if start >= 0 {
+		cols = append(cols, tableCol{start: start, end: col})
+	}
+	return cols
+}
+
+func sliceDisplay(s string, col tableCol) string {
+	var b strings.Builder
+	pos := 0
+	for _, r := range s {
+		w := runeDisplayWidth(r)
+		next := pos + w
+		if next > col.start && pos < col.end {
+			b.WriteRune(r)
+		}
+		pos = next
+		if pos >= col.end && col.end > 0 {
+			// keep scanning; later columns are irrelevant for this slice
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+func headerName(header string, col tableCol) string {
+	return sliceDisplay(header, col)
+}
+
+func extractTableTitles(content string) ([]string, bool) {
+	lines := strings.Split(content, "\n")
+	if len(lines) < 2 {
+		return nil, false
+	}
+	header := lines[0]
+	sep := lines[1]
+	if !strings.Contains(sep, "─") {
+		return nil, false
+	}
+	cols := tableColumns(sep)
+	if len(cols) == 0 {
+		return nil, false
+	}
+	titleIdx, crossIdx := -1, -1
+	for i, col := range cols {
+		name := headerName(header, col)
+		if strings.Contains(name, "title_highlighted") || name == "title" || strings.HasSuffix(name, ".title") {
+			titleIdx = i
+		}
+		if strings.Contains(name, "is_cross_tenant") {
+			crossIdx = i
+		}
+	}
+	if titleIdx < 0 {
+		return nil, false
+	}
+	var out []string
+	for _, row := range lines[2:] {
+		if strings.TrimSpace(row) == "" {
+			continue
+		}
+		if crossIdx >= 0 && strings.EqualFold(sliceDisplay(row, cols[crossIdx]), "true") {
+			continue
+		}
+		title := cleanHighlightTitle(sliceDisplay(row, cols[titleIdx]))
+		if usableListTitle(title) {
+			out = append(out, title)
+		}
+	}
+	return out, true
 }
 
 // partialDocListReply 在工具轮数或时间不够时，用本轮已成功的文档搜索/列表结果拼可读清单。
@@ -187,8 +339,12 @@ func partialDocListReply(msgs []chatMessage) string {
 			if toolResultFailed(content) {
 				continue
 			}
+			titlesHere, parsed := extractListTitlesParsed(content)
+			if !parsed {
+				continue
+			}
 			foundListing = true
-			for _, title := range extractListTitles(content) {
+			for _, title := range titlesHere {
 				if seen[title] {
 					continue
 				}

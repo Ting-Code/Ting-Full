@@ -2,6 +2,7 @@ package claw
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -199,5 +200,41 @@ func TestWebConfirmNotBrokenByPartialChange(t *testing.T) {
 	}
 	if len(f.cli.executed()) != 0 {
 		t.Fatalf("send must wait: %#v", f.cli.calls)
+	}
+}
+
+func TestExtractRealDriveSearchJSONTitles(t *testing.T) {
+	b, err := os.ReadFile("testdata/jizhang.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, parsed := extractListTitlesParsed(string(b))
+	if !parsed {
+		t.Fatal("json listing should parse")
+	}
+	joined := strings.Join(got, ",")
+	for _, want := range []string{"记账", "Agent规范", "Ting-Full"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("missing %s in %#v", want, got)
+		}
+	}
+	for _, bad := range []string{"个人记账本", "云文档助手", "<h>"} {
+		if strings.Contains(joined, bad) {
+			t.Fatalf("unexpected %s in %#v", bad, got)
+		}
+	}
+}
+
+func TestExtractRealDriveSearchTableTitles(t *testing.T) {
+	b, err := os.ReadFile("testdata/home-table.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, parsed := extractListTitlesParsed(string(b))
+	if !parsed {
+		t.Fatal("table listing should parse")
+	}
+	if len(got) != 1 || got[0] != "Agent规范" {
+		t.Fatalf("got %#v", got)
 	}
 }

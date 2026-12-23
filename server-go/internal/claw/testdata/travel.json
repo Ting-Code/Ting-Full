@@ -1,0 +1,152 @@
+{
+  "ok": true,
+  "identity": "bot",
+  "data": {
+    "has_more": false,
+    "page_token": "{\"Mode\":0,\"GeoStrategyInfos\":{\"eu_nc\":{\"Mode\":0,\"Size\":20,\"Offset\":6,\"PreviousOffset\":0,\"Total\":6,\"strategies_infos\":[{\"strategies\":{},\"before_current_strategy_have_recalled_count\":0},{\"strategies\":{},\"before_current_strategy_have_recalled_count\":6}],\"last_strategy_infos\":{\"strategies\":{},\"before_current_strategy_have_recalled_count\":0},\"search_cold\":true}},\"size\":20,\"offset\":6,\"total\":6,\"shown_recordids_cache_Key\":\"7720561920415206337_d1d46821-5f45-4895-b319-7102ce950a1e_1798013711802719204\",\"search_cold\":true}",
+    "results": [
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1785383231,
+          "create_time_iso": "2026-07-30T11:47:11+08:00",
+          "doc_types": "BITABLE",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":2,\"key\":\"purePurple_filledBaseV2.png\",\"obj_type\":8,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":52}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1785409834,
+          "update_time_iso": "2026-07-30T19:10:34+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "详细\u003ch\u003e旅游攻略\u003c/h\u003e AI \u003ch\u003e旅游攻略\u003c/h\u003e 人数 每日行程 \u003ch\u003e旅游攻略\u003c/h\u003e 出发时间 返程时间 目的地",
+        "title_highlighted": "\u003ch\u003e旅游攻略\u003c/h\u003e与花费记录"
+      },
+      {
+        "entity_type": "WIKI",
+        "result_meta": {
+          "create_time": 1796284465,
+          "create_time_iso": "2026-12-03T15:54:25+08:00",
+          "doc_types": "DOCX",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "谢总",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":22,\"obj_sub_type\":100,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":60}",
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "谢总",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1797821139,
+          "update_time_iso": "2026-12-21T10:45:39+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "本页是「\u003ch\u003e旅游攻略\u003c/h\u003e」目录的入口和通用规范。",
+        "title_highlighted": "\u003ch\u003e旅游攻略\u003c/h\u003e"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1757670664,
+          "create_time_iso": "2025-09-12T17:51:04+08:00",
+          "doc_types": "SLIDES",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":30,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":61}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1757670664,
+          "update_time_iso": "2025-09-12T17:51:04+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "图表1 总结标题5 总结内容5   2026-07-18 演讲时间 姓名 演讲人 \u003ch\u003e旅游攻略\u003c/h\u003e分享",
+        "title_highlighted": "\u003ch\u003e旅游攻略\u003c/h\u003e分享"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1757670664,
+          "create_time_iso": "2025-09-12T17:51:04+08:00",
+          "doc_types": "SLIDES",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":30,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":61}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1757670664,
+          "update_time_iso": "2025-09-12T17:51:04+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "图表1 总结标题5 总结内容5   2026-07-18 演讲时间 姓名 演讲人 \u003ch\u003e旅游攻略\u003c/h\u003e分享",
+        "title_highlighted": "\u003ch\u003e旅游攻略\u003c/h\u003e分享"
+      },
+      {
+        "entity_type": "DOC",
+        "result_meta": {
+          "create_time": 1757670664,
+          "create_time_iso": "2025-09-12T17:51:04+08:00",
+          "doc_types": "SLIDES",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "云文档助手",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":30,\"obj_sub_type\":0,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":61}",
+          "is_cross_tenant": true,
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "云文档助手",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1757670664,
+          "update_time_iso": "2025-09-12T17:51:04+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "图表1 总结标题5 总结内容5   2026-07-18 演讲时间 姓名 演讲人 \u003ch\u003e旅游攻略\u003c/h\u003e分享",
+        "title_highlighted": "\u003ch\u003e旅游攻略\u003c/h\u003e分享"
+      },
+      {
+        "entity_type": "WIKI",
+        "result_meta": {
+          "create_time": 1796284748,
+          "create_time_iso": "2026-12-03T15:59:08+08:00",
+          "doc_types": "DOCX",
+          "edit_user_id": "ou_example",
+          "edit_user_name": "谢总",
+          "icon_info": "{\"type\":0,\"key\":\"\",\"obj_type\":22,\"obj_sub_type\":100,\"file_type\":null,\"token\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"version\":24}",
+          "last_open_time": 0,
+          "last_open_time_iso": "1970-01-01T08:00:00+08:00",
+          "owner_id": "ou_example",
+          "owner_name": "谢总",
+          "token": "xxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "update_time": 1797407820,
+          "update_time_iso": "2026-12-16T15:57:00+08:00",
+          "url": "https://example.feishu.cn/wiki/example"
+        },
+        "summary_highlighted": "处理\u003ch\u003e旅游攻略\u003c/h\u003e相关事务时，先读\u003ch\u003e旅游攻略\u003c/h\u003e入口，并遵守其中的非共用规范。",
+        "title_highlighted": "Agent规范"
+      }
+    ],
+    "total": 6
+  },
+  "meta": {
+    "count": 6
+  },
+  "_notice": {
+    "update": {
+      "command": "lark-cli update",
+      "current": "1.0.100",
+      "latest": "1.0.101",
+      "message": "lark-cli 1.0.101 available, current 1.0.100, run: lark-cli update"
+    }
+  }
+}

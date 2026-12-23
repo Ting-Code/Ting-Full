@@ -45,7 +45,8 @@ describe('parseMarkdown', () => {
   });
 
   it('treats raw HTML as text', () => {
-    expect(parseInline('<img src=x onerror=alert(1)>')).toEqual([{ type: 'text', text: '<img src=x onerror=alert(1)>' }]);
+    // 原始 HTML 不会变成图片元素，只会按文字（其中的网址仍按普通链接规则处理）显示
+    expect(parseInline('<img src=x onerror=alert(1)>').every((n) => n.type === 'text')).toBe(true);
   });
 
   it('parses headings, lists, quotes and code blocks', () => {
@@ -57,7 +58,7 @@ describe('parseMarkdown', () => {
     if (list.type !== 'list') throw new Error('list');
     expect(list.ordered).toBe(false);
     expect(list.items).toHaveLength(2);
-    expect(list.items[1]).toEqual([{ type: 'text', text: '第二点' }, { type: 'br' }, { type: 'text', text: '续行' }]);
+    expect(list.items[1].content).toEqual([{ type: 'text', text: '第二点' }, { type: 'br' }, { type: 'text', text: '续行' }]);
     const ol = blocks[2];
     if (ol.type !== 'list') throw new Error('ol');
     expect(ol.ordered).toBe(true);
@@ -73,5 +74,52 @@ describe('parseMarkdown', () => {
     const p = blocks[0];
     if (p.type !== 'p') throw new Error('p');
     expect(p.lines).toHaveLength(3);
+  });
+});
+
+describe('tables, task lists, dividers and images', () => {
+  it('parses GFM tables with alignment', () => {
+    const blocks = parseMarkdown(['说明如下：', '| 项目 | 金额 | 备注 |', '| :--- | ---: | :---: |', '| 午饭 | 30 | **共同** |', '| 打车 | 20 | |', '', '结尾'].join('\n'));
+    expect(blocks.map((b) => b.type)).toEqual(['p', 'table', 'p']);
+    const t = blocks[1];
+    if (t.type !== 'table') throw new Error('table');
+    expect(t.header).toHaveLength(3);
+    expect(t.align).toEqual(['left', 'right', 'center']);
+    expect(t.rows).toHaveLength(2);
+    expect(t.rows[0][2]).toEqual([{ type: 'strong', children: [{ type: 'text', text: '共同' }] }]);
+    expect(t.rows[1][2]).toEqual([]);
+  });
+
+  it('pads short rows and keeps escaped pipes inside a cell', () => {
+    const blocks = parseMarkdown('a | b\n--- | ---\nx \\| y');
+    const t = blocks[0];
+    if (t.type !== 'table') throw new Error('table');
+    expect(t.rows[0][0]).toEqual([{ type: 'text', text: 'x | y' }]);
+    expect(t.rows[0][1]).toEqual([]);
+  });
+
+  it('does not treat a plain line with a pipe as a table', () => {
+    const blocks = parseMarkdown('选项 A | 选项 B');
+    expect(blocks.map((b) => b.type)).toEqual(['p']);
+  });
+
+  it('parses task lists', () => {
+    const blocks = parseMarkdown('- [x] 已完成\n- [ ] 待办\n- 普通');
+    const l = blocks[0];
+    if (l.type !== 'list') throw new Error('list');
+    expect(l.items.map((i) => i.task)).toEqual([true, false, undefined]);
+    expect(l.items[1].content).toEqual([{ type: 'text', text: '待办' }]);
+  });
+
+  it('renders dividers instead of dropping them', () => {
+    const blocks = parseMarkdown('上\n\n---\n\n下');
+    expect(blocks.map((b) => b.type)).toEqual(['p', 'hr', 'p']);
+    expect(parseMarkdown('- - -').map((b) => b.type)).toEqual(['hr']);
+  });
+
+  it('only loads images from http(s) URLs', () => {
+    expect(parseInline('![图](https://example.com/a.png)')).toEqual([{ type: 'image', src: 'https://example.com/a.png', alt: '图' }]);
+    expect(parseInline('![坏图](javascript:alert(1))')).toEqual([{ type: 'text', text: '坏图' }]);
+    expect(parseInline('![本地](data:image/png;base64,AAAA)')).toEqual([{ type: 'text', text: '本地' }]);
   });
 });

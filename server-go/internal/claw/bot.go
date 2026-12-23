@@ -18,8 +18,6 @@ const (
 	replyModelEmpty          = "模型没有返回文字。"
 	replyToolRoundsExhausted = "这次需要的查询步骤太多，还没有得到最终结果。我先停在这里，可以把问题拆小一点后再交给我处理。"
 	replyConfirmAsk          = "需要你确认后才会执行：\n%s\n\n回复「确认」继续，回复「取消」放弃。"
-	replyConfirmOK           = "已执行：\n%s\n\n结果：\n%s"
-	replyConfirmFail         = "确认后执行失败：\n%s\n\n原因：%s"
 	replyCancelled           = "已取消刚才的操作。"
 	replyNoPending           = "当前没有等待确认的操作。"
 )

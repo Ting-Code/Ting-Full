@@ -174,7 +174,7 @@ func TestConfirmTextSaysWhatAndToWhom(t *testing.T) {
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_cf2", "text", `{"text":"确认"}`))
 	bot.Wait()
 	got = reply.snapshot()
-	if len(got) != 2 || !strings.HasPrefix(got[1], "已执行：") || !strings.Contains(got[1], "对象：用户 ou_example") || !strings.Contains(got[1], "结果：") || !strings.Contains(got[1], `{"ok":true}`) {
+	if len(got) != 2 || !strings.HasPrefix(got[1], "已执行：") || !strings.Contains(got[1], "用户 ou_example") || strings.Contains(got[1], "结果：") || strings.Contains(got[1], `{"ok":true}`) || strings.Contains(got[1], "lark-cli") {
 		t.Fatalf("after confirm %#v", got)
 	}
 	if len(cli.executed()) != 1 {
@@ -198,7 +198,7 @@ func TestConfirmDocUpdateDescribesTargetAndFailureIsReported(t *testing.T) {
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_cf4", "text", `{"text":"确认"}`))
 	bot.Wait()
 	got = reply.snapshot()
-	if len(got) != 2 || !strings.Contains(got[1], "确认后执行失败") || !strings.Contains(got[1], "permission denied") || !strings.Contains(got[1], "ExampleDoc") {
+	if len(got) != 2 || !strings.Contains(got[1], "没有执行成功") || !strings.Contains(got[1], "permission denied") || !strings.Contains(got[1], "ExampleDoc") {
 		t.Fatalf("failure after confirm %#v", got)
 	}
 }

@@ -2,7 +2,6 @@ package claw
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 )
@@ -119,13 +118,13 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 	}
 	p := b.lookupTool(toolName)
 	if p == nil {
-		fail := fmt.Sprintf(replyConfirmFail, what, "未配置工具 "+toolName)
+		fail := confirmFailReply(what, "未配置工具 "+toolName)
 		b.send(msg, fail)
 		return true
 	}
 	out, err := p.Resume(ctx, pending)
 	if err != nil {
-		fail := fmt.Sprintf(replyConfirmFail, what, err.Error())
+		fail := confirmFailReply(what, err.Error())
 		b.memory.append(key, now,
 			chatMessage{Role: "user", Content: text},
 			chatMessage{Role: "assistant", Content: fail},
@@ -136,7 +135,8 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 	if strings.TrimSpace(out) == "" {
 		out = "（命令执行成功，没有输出）"
 	}
-	ok := fmt.Sprintf(replyConfirmOK, what, truncateRunes(out, 1500))
+	// 只给用户看简短说明；CLI 原始输出（含 JSON、消息 ID 等）不进入回复，也不写入对话历史。
+	ok := confirmDoneReply(what, out)
 	b.memory.append(key, now,
 		chatMessage{Role: "user", Content: text},
 		chatMessage{Role: "assistant", Content: ok},

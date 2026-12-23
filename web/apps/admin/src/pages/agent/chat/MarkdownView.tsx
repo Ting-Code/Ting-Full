@@ -35,6 +35,17 @@ function renderInline(nodes: Inline[], keyPrefix: string): ReactNode[] {
             {renderInline(n.children, key)}
           </a>
         );
+      case 'image':
+        return (
+          <img
+            key={key}
+            src={n.src}
+            alt={n.alt}
+            loading="lazy"
+            referrerPolicy="no-referrer"
+            style={{ maxWidth: '100%', maxHeight: 360, borderRadius: 6, verticalAlign: 'middle' }}
+          />
+        );
       case 'br':
         return <br key={key} />;
     }
@@ -89,8 +100,16 @@ function renderBlocks(blocks: Block[], keyPrefix: string): ReactNode[] {
           </blockquote>
         );
       case 'list': {
-        const items = b.items.map((item, j) => <li key={j}>{renderInline(item, `${key}.${j}`)}</li>);
-        const style: CSSProperties = { ...gap, paddingLeft: 22 };
+        const isTask = b.items.some((item) => item.task !== undefined);
+        const items = b.items.map((item, j) => (
+          <li key={j} style={item.task !== undefined ? { listStyle: 'none', marginLeft: -18 } : undefined}>
+            {item.task !== undefined && (
+              <input type="checkbox" checked={item.task} disabled readOnly style={{ marginRight: 6, verticalAlign: 'middle' }} />
+            )}
+            {renderInline(item.content, `${key}.${j}`)}
+          </li>
+        ));
+        const style: CSSProperties = { ...gap, paddingLeft: 22, ...(isTask ? { listStyle: 'none' } : {}) };
         return b.ordered ? (
           <ol key={key} start={b.start} style={style}>
             {items}
@@ -101,6 +120,37 @@ function renderBlocks(blocks: Block[], keyPrefix: string): ReactNode[] {
           </ul>
         );
       }
+      case 'table': {
+        const cell: CSSProperties = { border: '1px solid rgba(0,0,0,0.15)', padding: '4px 8px', verticalAlign: 'top' };
+        return (
+          <div key={key} style={{ ...gap, overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', fontSize: '0.95em' }}>
+              <thead>
+                <tr>
+                  {b.header.map((h, j) => (
+                    <th key={j} style={{ ...cell, background: 'rgba(0,0,0,0.04)', textAlign: b.align[j] ?? 'left' }}>
+                      {renderInline(h, `${key}.h.${j}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.rows.map((row, r) => (
+                  <tr key={r}>
+                    {row.map((c, j) => (
+                      <td key={j} style={{ ...cell, textAlign: b.align[j] ?? 'left' }}>
+                        {renderInline(c, `${key}.${r}.${j}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+      case 'hr':
+        return <hr key={key} style={{ ...gap, border: 0, borderTop: '1px solid rgba(0,0,0,0.15)' }} />;
     }
   });
 }

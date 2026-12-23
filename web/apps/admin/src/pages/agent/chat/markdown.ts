@@ -1,4 +1,4 @@
-// 轻量 Markdown 解析：只覆盖助理回复里常见的写法（标题、列表、代码、引用、加粗、斜体、删除线、链接）。
+// 轻量 Markdown 解析：覆盖助理回复里常见的写法（标题、列表、任务列表、代码、引用、表格、分割线、加粗、斜体、删除线、链接、图片）。
 // 输出是数据而不是 HTML，由页面用 React 元素渲染，原文里的 HTML 只会当普通文字显示。
 
 export type Inline =
@@ -8,6 +8,7 @@ export type Inline =
   | { type: 'em'; children: Inline[] }
   | { type: 'del'; children: Inline[] }
   | { type: 'link'; href: string; children: Inline[] }
+  | { type: 'image'; src: string; alt: string }
   | { type: 'br' };
 
 export type Block =
@@ -15,7 +16,13 @@ export type Block =
   | { type: 'heading'; level: number; children: Inline[] }
   | { type: 'code'; text: string }
   | { type: 'quote'; blocks: Block[] }
-  | { type: 'list'; ordered: boolean; start: number; items: Inline[][] };
+  | { type: 'list'; ordered: boolean; start: number; items: ListItem[] }
+  | { type: 'table'; header: Inline[][]; rows: Inline[][][]; align: TableAlign[] }
+  | { type: 'hr' };
+
+// ListItem 的 task 只在任务列表项上出现：true 已完成，false 未完成。
+export type ListItem = { content: Inline[]; task?: boolean };
+export type TableAlign = 'left' | 'center' | 'right' | null;
 
 const fenceRe = /^\s{0,3}```/;
 const headingRe = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
@@ -23,6 +30,8 @@ const quoteRe = /^\s{0,3}>\s?(.*)$/;
 const ulRe = /^\s*[-*+]\s+(.*)$/;
 const olRe = /^\s*(\d{1,9})[.)]\s+(.*)$/;
 const hrRe = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
+const taskRe = /^\[([ xX])\]\s+(.*)$/;
+const tableSepRe = /^\s*\|?\s*:?-{1,}:?\s*(?:\|\s*:?-{1,}:?\s*)+\|?\s*$|^\s*\|\s*:?-{1,}:?\s*\|\s*$/;
 
 function isBlockStart(line: string): boolean {
   return (
@@ -33,6 +42,45 @@ function isBlockStart(line: string): boolean {
     olRe.test(line) ||
     hrRe.test(line)
   );
+}
+
+function isTableStart(lines: string[], i: number): boolean {
+  return i + 1 < lines.length && lines[i].includes('|') && lines[i].trim() !== '' && tableSepRe.test(lines[i + 1]);
+}
+
+// splitTableRow 按未转义的 | 拆分一行，去掉首尾的 |。
+function splitTableRow(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  const cells: string[] = [];
+  let buf = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && s[i + 1] === '|') {
+      buf += '|';
+      i++;
+      continue;
+    }
+    if (c === '|') {
+      cells.push(buf.trim());
+      buf = '';
+      continue;
+    }
+    buf += c;
+  }
+  cells.push(buf.trim());
+  return cells;
+}
+
+function parseAlign(cell: string): TableAlign {
+  const c = cell.trim();
+  const left = c.startsWith(':');
+  const right = c.endsWith(':');
+  if (left && right) return 'center';
+  if (right) return 'right';
+  if (left) return 'left';
+  return null;
 }
 
 export function parseMarkdown(src: string): Block[] {
@@ -57,7 +105,26 @@ export function parseMarkdown(src: string): Block[] {
       continue;
     }
     if (hrRe.test(line)) {
+      blocks.push({ type: 'hr' });
       i++;
+      continue;
+    }
+    if (isTableStart(lines, i)) {
+      const header = splitTableRow(line).map((c) => parseInline(c));
+      const align = splitTableRow(lines[i + 1]).map(parseAlign);
+      i += 2;
+      const rows: Inline[][][] = [];
+      while (i < lines.length && lines[i].trim() !== '' && lines[i].includes('|') && !fenceRe.test(lines[i])) {
+        const cells = splitTableRow(lines[i]);
+        // 列数与表头对齐：少的补空，多的并入最后一列
+        while (cells.length < header.length) cells.push('');
+        if (cells.length > header.length && header.length > 0) {
+          cells.splice(header.length - 1, cells.length - header.length + 1, cells.slice(header.length - 1).join(' | '));
+        }
+        rows.push(cells.map((c) => parseInline(c)));
+        i++;
+      }
+      blocks.push({ type: 'table', header, rows, align });
       continue;
     }
     const h = headingRe.exec(line);
@@ -82,17 +149,26 @@ export function parseMarkdown(src: string): Block[] {
     if (ol || ul) {
       const ordered = !!ol;
       const start = ol ? Number(ol[1]) : 1;
-      const items: Inline[][] = [];
+      const items: ListItem[] = [];
       while (i < lines.length) {
+        if (!ordered && hrRe.test(lines[i])) break;
         const m = ordered ? olRe.exec(lines[i]) : ulRe.exec(lines[i]);
         if (m) {
-          items.push(parseInline(ordered ? m[2] : m[1]));
+          let body = ordered ? m[2] : m[1];
+          const item: ListItem = { content: [] };
+          const t = !ordered ? taskRe.exec(body) : null;
+          if (t) {
+            item.task = t[1].toLowerCase() === 'x';
+            body = t[2];
+          }
+          item.content = parseInline(body);
+          items.push(item);
           i++;
           continue;
         }
         // 列表项的续行（缩进的普通文字）接到上一项后面
         if (items.length > 0 && /^\s+\S/.test(lines[i]) && !isBlockStart(lines[i])) {
-          const last = items[items.length - 1];
+          const last = items[items.length - 1].content;
           last.push({ type: 'br' }, ...parseInline(lines[i].trim()));
           i++;
           continue;
@@ -103,7 +179,11 @@ export function parseMarkdown(src: string): Block[] {
       continue;
     }
     const para: Inline[][] = [];
-    while (i < lines.length && lines[i].trim() !== '' && (para.length === 0 || !isBlockStart(lines[i]))) {
+    while (
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      (para.length === 0 || (!isBlockStart(lines[i]) && !isTableStart(lines, i)))
+    ) {
       para.push(parseInline(lines[i]));
       i++;
     }
@@ -178,6 +258,21 @@ export function parseInline(src: string): Inline[] {
         flush();
         out.push({ type: 'em', children: parseInline(inner) });
         i = end + 1;
+        continue;
+      }
+    }
+    if (c === '!' && src[i + 1] === '[') {
+      const m = /^!\[([^\]\n]*)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/.exec(src.slice(i));
+      if (m) {
+        flush();
+        const imgSrc = safeHref(m[2]);
+        if (imgSrc) {
+          out.push({ type: 'image', src: imgSrc, alt: m[1] });
+        } else if (m[1]) {
+          // 非 http(s) 图片不加载，只显示替代文字
+          out.push({ type: 'text', text: m[1] });
+        }
+        i += m[0].length;
         continue;
       }
     }

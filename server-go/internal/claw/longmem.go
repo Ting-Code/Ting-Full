@@ -60,13 +60,22 @@ func (l *longMemory) readLocked(openID string) string {
 }
 
 // Read 返回该用户的长期记忆文本。
+// 读取时跳过「某文档读不到、没有权限」这类一次性的失败结论：它们可能早已过时，
+// 不能当作长期事实喂给模型。磁盘上的文件不改动。
 func (l *longMemory) Read(openID string) string {
 	if l == nil || openID == "" {
 		return ""
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return strings.TrimSpace(l.readLocked(openID))
+	var kept []string
+	for _, ln := range splitNotes(l.readLocked(openID)) {
+		if staleFailureNote(noteText(ln)) {
+			continue
+		}
+		kept = append(kept, ln)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n"))
 }
 
 func (l *longMemory) writeLocked(openID, content string) error {
@@ -97,9 +106,21 @@ func (l *longMemory) Update(openID, action, text string) (string, error) {
 	if looksSecret(text) {
 		return "", fmt.Errorf("不要把密钥、令牌或密码写进长期记忆")
 	}
+	if (action == "" || action == "add") && staleFailureNote(text) {
+		return "", fmt.Errorf("不要把某次读取失败、没有权限这类临时结果写进长期记忆；权限或可读性变化后它就会过时")
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	lines := splitNotes(l.readLocked(openID))
+	if action == "" || action == "add" {
+		kept := lines[:0:0]
+		for _, ln := range lines {
+			if !staleFailureNote(noteText(ln)) {
+				kept = append(kept, ln)
+			}
+		}
+		lines = kept
+	}
 	switch action {
 	case "", "add":
 		for _, ln := range lines {
@@ -168,3 +189,36 @@ func looksSecret(s string) bool {
 	}
 	return false
 }
+
+// staleFailureNote 判断一条记忆是否是“读不到 / 没有权限”之类的临时失败结论。
+// 这类结论取决于当时的权限和工具状态，不应当作长期事实。
+func staleFailureNote(text string) bool {
+	t := strings.ToLower(text)
+	for _, k := range staleFailurePhrases {
+		if strings.Contains(t, k) {
+			return true
+		}
+	}
+	// 权限类说法要同时提到读取、访问或文档等对象，才算失败结论；
+	// 「不要把没有权限的内容发出去」这类约定不算。
+	for _, k := range permissionPhrases {
+		if !strings.Contains(t, k) {
+			continue
+		}
+		for _, w := range accessWords {
+			if strings.Contains(t, w) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+var staleFailurePhrases = []string{
+	"读不到", "无法读取", "不能读取", "读取失败", "读取不了", "没法读取", "无法访问", "访问不了", "无法打开", "打不开",
+	"permission denied", "access denied",
+}
+
+var permissionPhrases = []string{"没有权限", "无权限", "权限不足", "无权访问", "没有访问权限", "no permission", "forbidden"}
+
+var accessWords = []string{"读", "访问", "打开", "查看", "获取", "文档", "知识库", "页面", "read", "access", "doc", "wiki"}

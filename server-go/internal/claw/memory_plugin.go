@@ -32,7 +32,7 @@ func (m *memoryPlugin) Definition() toolDef {
 		Function: toolDefFunction{
 			Name: toolNameMemory,
 			Description: "维护当前用户的长期记忆（重启后仍保留）。只记录长期有效的信息，例如称呼、偏好、常用群或文档、固定口径；" +
-				"不要记录一次性内容、临时状态或任何密钥。已有的长期记忆会附在系统提示里，不需要再读取。",
+				"不要记录一次性内容、临时状态、任何密钥，也不要记录「某文档读不到、没有权限」这类失败结论。已有的长期记忆会附在系统提示里，不需要再读取。",
 			Parameters: json.RawMessage(memParams),
 		},
 	}

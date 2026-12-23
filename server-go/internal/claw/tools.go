@@ -77,11 +77,50 @@ func parseToolArgs(name, raw string) ([]string, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("工具参数为空")
 	}
-	var parsed runLarkArgs
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+	args, err := decodeLarkArgs(raw)
+	if err != nil {
+		return nil, err
+	}
+	return normalizeCLIArgs(args)
+}
+
+// decodeLarkArgs 接受几种等价写法：{"args":[...]}、直接的数组 [...]、
+// 以及 args 被写成字符串的情况（字符串内容是 JSON 数组）。
+// 模型把工具调用写进正文时经常出现后两种，不应因此让调用失败。
+func decodeLarkArgs(raw string) ([]string, error) {
+	if strings.HasPrefix(raw, "[") {
+		var arr []string
+		if err := json.Unmarshal([]byte(raw), &arr); err != nil {
+			return nil, fmt.Errorf("工具参数不是合法 JSON")
+		}
+		return arr, nil
+	}
+	var obj struct {
+		Args json.RawMessage `json:"args"`
+	}
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
 		return nil, fmt.Errorf("工具参数不是合法 JSON")
 	}
-	return normalizeCLIArgs(parsed.Args)
+	a := strings.TrimSpace(string(obj.Args))
+	if a == "" || a == "null" {
+		return nil, nil
+	}
+	if strings.HasPrefix(a, `"`) {
+		var inner string
+		if err := json.Unmarshal(obj.Args, &inner); err != nil {
+			return nil, fmt.Errorf("工具参数不是合法 JSON")
+		}
+		inner = strings.TrimSpace(inner)
+		if !strings.HasPrefix(inner, "[") {
+			return nil, fmt.Errorf("args 必须是参数数组")
+		}
+		a = inner
+	}
+	var arr []string
+	if err := json.Unmarshal([]byte(a), &arr); err != nil {
+		return nil, fmt.Errorf("args 必须是字符串数组")
+	}
+	return arr, nil
 }
 
 // normalizeCLIArgs 校验参数并强制机器人身份。模型自己给的 --yes/-y 会被去掉，

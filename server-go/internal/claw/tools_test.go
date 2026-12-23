@@ -208,7 +208,7 @@ func TestBotConfirmBeforeSend(t *testing.T) {
 		t.Fatalf("%#v", cli.calls[0])
 	}
 	got = reply.snapshot()
-	if !containsPrefix(got, "已执行。") {
+	if !containsPrefix(got, "已执行") {
 		t.Fatalf("after confirm %#v", got)
 	}
 }

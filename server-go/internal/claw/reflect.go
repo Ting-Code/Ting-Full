@@ -149,7 +149,7 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 	}
 
 	revised := strings.TrimSpace(turn.Content)
-	if hasToolMarkup(revised) {
+	if leakedToolCallText(revised) {
 		revised = strings.TrimSpace(stripToolMarkup(revised))
 	}
 	if reflectTrigger(revised) != "" {
@@ -162,7 +162,7 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 
 // recoverReflectLeaks 解析再答里写进正文的工具调用；解析不了就只去掉标记，不再额外重试。
 func (b *Bot) recoverReflectLeaks(turn turnResult, withTools bool) turnResult {
-	if len(turn.ToolCalls) != 0 || !hasToolMarkup(turn.Content) {
+	if len(turn.ToolCalls) != 0 || !leakedToolCallText(turn.Content) {
 		return turn
 	}
 	if calls, rest, ok := parseLeakedToolCalls(turn.Content); ok && withTools {

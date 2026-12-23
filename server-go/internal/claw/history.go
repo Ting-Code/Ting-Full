@@ -22,6 +22,7 @@ type pendingAction struct {
 	ToolName  string    `json:"tool_name,omitempty"`
 	Args      []string  `json:"args"`
 	Preview   string    `json:"preview"`
+	Summary   string    `json:"summary,omitempty"` // 给用户看的操作说明（做什么、对谁、内容）
 	NeedYes   bool      `json:"need_yes,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 }

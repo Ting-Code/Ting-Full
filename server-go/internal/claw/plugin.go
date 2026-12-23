@@ -59,7 +59,10 @@ func (b *Bot) toolsEnabled() bool {
 func (b *Bot) registerDefaultTools(cli cliRunner) {
 	b.tools = []toolPlugin{newMemoryPlugin(b)}
 	if cli != nil && b.cfg.ToolsEnabled() {
-		b.tools = append(b.tools, newLarkCLIPlugin(cli, b.risks))
+		if b.docs == nil {
+			b.docs = newDocCache()
+		}
+		b.tools = append(b.tools, newLarkCLIPluginWithDocs(cli, b.risks, b.docs))
 	}
 }
 

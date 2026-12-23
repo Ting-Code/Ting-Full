@@ -113,15 +113,19 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 	if toolName == "" {
 		toolName = toolNameRunLarkCLI
 	}
+	what := pending.Summary
+	if what == "" {
+		what = pending.Preview
+	}
 	p := b.lookupTool(toolName)
 	if p == nil {
-		fail := fmt.Sprintf(replyConfirmFail, "未配置工具 "+toolName)
+		fail := fmt.Sprintf(replyConfirmFail, what, "未配置工具 "+toolName)
 		b.send(msg, fail)
 		return true
 	}
 	out, err := p.Resume(ctx, pending)
 	if err != nil {
-		fail := fmt.Sprintf(replyConfirmFail, err.Error())
+		fail := fmt.Sprintf(replyConfirmFail, what, err.Error())
 		b.memory.append(key, now,
 			chatMessage{Role: "user", Content: text},
 			chatMessage{Role: "assistant", Content: fail},
@@ -129,7 +133,10 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 		b.send(msg, truncateRunes(fail, maxReplyRunes))
 		return true
 	}
-	ok := fmt.Sprintf(replyConfirmOK, truncateRunes(out, 1500))
+	if strings.TrimSpace(out) == "" {
+		out = "（命令执行成功，没有输出）"
+	}
+	ok := fmt.Sprintf(replyConfirmOK, what, truncateRunes(out, 1500))
 	b.memory.append(key, now,
 		chatMessage{Role: "user", Content: text},
 		chatMessage{Role: "assistant", Content: ok},
@@ -139,7 +146,7 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 }
 
 func (b *Bot) send(msg Message, text string) {
-	if hasToolMarkup(text) {
+	if leakedToolCallText(text) {
 		// 兜底：任何情况下都不把工具调用标记发给用户。
 		b.log.Warn("回复里含工具调用标记，已去掉", "message_id", msg.MessageID)
 		text = stripToolMarkup(text)

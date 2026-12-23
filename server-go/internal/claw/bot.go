@@ -18,8 +18,8 @@ const (
 	replyModelEmpty          = "模型没有返回文字。"
 	replyToolRoundsExhausted = "这次需要的查询步骤太多，还没有得到最终结果。请再说一次，或把问题拆小一点。"
 	replyConfirmAsk          = "需要你确认后才会执行：\n%s\n\n回复「确认」继续，回复「取消」放弃。"
-	replyConfirmOK           = "已执行。\n%s"
-	replyConfirmFail         = "确认后的命令执行失败：%s"
+	replyConfirmOK           = "已执行：\n%s\n\n结果：\n%s"
+	replyConfirmFail         = "确认后执行失败：\n%s\n\n原因：%s"
 	replyCancelled           = "已取消刚才的操作。"
 	replyNoPending           = "当前没有等待确认的操作。"
 )
@@ -39,6 +39,7 @@ type Bot struct {
 	memory *memoryStore
 	long   *longMemory
 	risks  *riskCache
+	docs   *docCache
 	dedup  *deduper
 	sem    chan struct{}
 	base   context.Context
@@ -105,16 +106,22 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	sys := b.cfg.SystemPrompt
 	if b.lookupTool(toolNameRunLarkCLI) != nil {
 		sys += "\n\n" + docLookupPrompt
+		if b.docs != nil {
+			if notes := b.docs.notes(); notes != "" {
+				sys += "\n\n" + notes
+			}
+		}
 	}
 	if notes := b.long.Read(userIDFromKey(key)); notes != "" {
-		sys += "\n\n当前用户的长期记忆：\n" + notes
+		sys += "\n\n当前用户的长期记忆：\n" + notes +
+			"\n（长期记忆只作参考。涉及能否读取、有没有权限这类说法时，以这次实际调用工具的结果为准。）"
 	} else {
 		sys += "\n\n当前用户还没有长期记忆。"
 	}
 	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
 	for _, h := range hist {
 		// 旧记录里可能存着之前漏出去的工具调用标记，不要再喂给模型。
-		if h.Role == "assistant" && hasToolMarkup(h.Content) {
+		if h.Role == "assistant" && leakedToolCallText(h.Content) {
 			h.Content = stripToolMarkup(h.Content)
 			if h.Content == "" {
 				h.Content = leakedCallNotice
@@ -137,7 +144,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	// recoverLeaked 处理模型把工具调用标记写进正文的情况：能解析就转成结构化调用执行；
 	// 解析不了就提醒模型重试一次；仍不行就去掉标记，避免把标记发给用户。
 	recoverLeaked := func(turn turnResult) turnResult {
-		if len(turn.ToolCalls) != 0 || !hasToolMarkup(turn.Content) {
+		if len(turn.ToolCalls) != 0 || !leakedToolCallText(turn.Content) {
 			return turn
 		}
 		calls, rest, ok := parseLeakedToolCalls(turn.Content)
@@ -153,7 +160,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
 			if t2, err2 := b.model.Complete(ctx, retry, tools); err2 == nil {
 				turn = t2
-				if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
+				if len(turn.ToolCalls) == 0 && leakedToolCallText(turn.Content) {
 					if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
 						turn.ToolCalls, turn.Content = c2, r2
 					}
@@ -239,7 +246,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	}
 
 	final = strings.TrimSpace(final)
-	if hasToolMarkup(final) {
+	if leakedToolCallText(final) {
 		final = stripToolMarkup(final)
 		if final == "" {
 			final = leakedCallNotice

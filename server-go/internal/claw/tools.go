@@ -37,8 +37,6 @@ var blockedCategories = map[string]string{
 	"api":     "裸 api 调用（绕开 CLI 命令自带的风险标注）",
 }
 
-var shellMetaRunes = []rune{';', '|', '&', '$', '`', '(', ')', '<', '>', '\\', '\n', '\r'}
-
 func toolDefinitions() []toolDef {
 	// 默认工具面：飞书 CLI（当前执行插件）+ 长期记忆（核心）。
 	// 运行时以 Bot.toolDefinitions 为准；本函数供模型单测使用。
@@ -173,16 +171,13 @@ func validateCLIArg(a string) error {
 	if utf8.RuneCountInString(a) > maxCLIArgRunes {
 		return fmt.Errorf("过长")
 	}
+	// 参数经 exec 按 argv 传递，不经 shell；URL 里的 &、Markdown 的反引号与换行都是合法内容。
 	if strings.IndexByte(a, 0) >= 0 {
 		return fmt.Errorf("含非法字符")
 	}
-	for _, r := range shellMetaRunes {
-		if strings.ContainsRune(a, r) {
-			return fmt.Errorf("含 shell 元字符")
-		}
-	}
 	return nil
 }
+
 
 // commandPath 取参数开头连续的非选项词，作为命令路径，例如 [im +messages-send]。
 func commandPath(args []string) []string {

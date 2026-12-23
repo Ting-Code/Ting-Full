@@ -108,42 +108,51 @@ func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text str
 	}
 
 	b.memory.clearPending(key, now)
-	toolName := pending.ToolName
-	if toolName == "" {
-		toolName = toolNameRunLarkCLI
-	}
-	what := pending.Summary
-	if what == "" {
-		what = pending.Preview
-	}
-	p := b.lookupTool(toolName)
-	if p == nil {
-		fail := confirmFailReply(what, "未配置工具 "+toolName)
-		b.send(msg, fail)
-		return true
-	}
-	out, err := p.Resume(ctx, pending)
-	if err != nil {
-		fail := confirmFailReply(what, err.Error())
-		b.memory.append(key, now,
-			chatMessage{Role: "user", Content: text},
-			chatMessage{Role: "assistant", Content: fail},
-		)
-		b.send(msg, truncateRunes(fail, maxReplyRunes))
-		return true
-	}
-	if strings.TrimSpace(out) == "" {
-		out = "（命令执行成功，没有输出）"
-	}
-	// 只给用户看简短说明；CLI 原始输出（含 JSON、消息 ID 等）不进入回复，也不写入对话历史。
-	ok := confirmDoneReply(what, out)
+	reply := b.resumePendingActions(ctx, pending)
 	b.memory.append(key, now,
 		chatMessage{Role: "user", Content: text},
-		chatMessage{Role: "assistant", Content: ok},
+		chatMessage{Role: "assistant", Content: reply},
 	)
-	b.send(msg, truncateRunes(ok, maxReplyRunes))
+	b.send(msg, truncateRunes(reply, maxReplyRunes))
 	return true
 }
+
+// resumePendingActions 按登记顺序执行同一次确认里的全部写操作，只返回简短说明。
+func (b *Bot) resumePendingActions(ctx context.Context, pending *pendingAction) string {
+	actions := pendingActions(pending)
+	if len(actions) == 0 {
+		return replyNoPending
+	}
+	var parts []string
+	for i := range actions {
+		act := actions[i]
+		toolName := act.ToolName
+		if toolName == "" {
+			toolName = toolNameRunLarkCLI
+		}
+		what := act.Summary
+		if what == "" {
+			what = act.Preview
+		}
+		p := b.lookupTool(toolName)
+		if p == nil {
+			parts = append(parts, confirmFailReply(what, "未配置工具 "+toolName))
+			continue
+		}
+		out, err := p.Resume(ctx, &act)
+		if err != nil {
+			parts = append(parts, confirmFailReply(what, err.Error()))
+			continue
+		}
+		if strings.TrimSpace(out) == "" {
+			out = "（命令执行成功，没有输出）"
+		}
+		// 只给用户看简短说明；CLI 原始输出不进入回复。
+		parts = append(parts, confirmDoneReply(what, out))
+	}
+	return strings.Join(parts, "\n")
+}
+
 
 func (b *Bot) send(msg Message, text string) {
 	if leakedToolCallText(text) {

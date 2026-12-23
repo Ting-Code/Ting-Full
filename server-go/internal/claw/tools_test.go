@@ -19,14 +19,18 @@ func TestNormalizeCLIArgsForcesBotIdentity(t *testing.T) {
 	}
 }
 
-func TestParseToolArgsAndRejectShellMeta(t *testing.T) {
+func TestParseToolArgsAllowsArgvMetaKeepsGuards(t *testing.T) {
 	_, err := parseToolArgs(toolNameRunLarkCLI, `{"args":["docs","+fetch","--doc","docx_token"]}`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = parseToolArgs(toolNameRunLarkCLI, `{"args":["im","+chat-list;rm","-rf"]}`)
-	if err == nil {
-		t.Fatal("expected shell meta rejection")
+	// argv 不经 shell：参数里的 ; & 等不再拦截
+	got, err := parseToolArgs(toolNameRunLarkCLI, `{"args":["im","+messages-send","--chat-id","oc_1","--text","a&b;c"]}`)
+	if err != nil {
+		t.Fatalf("argv meta should be allowed: %v", err)
+	}
+	if len(got) < 2 || got[len(got)-2] != "--as" || got[len(got)-1] != "bot" {
+		t.Fatalf("must force --as bot: %#v", got)
 	}
 	_, err = parseToolArgs("other_tool", `{"args":["im","+chat-list"]}`)
 	if err == nil {

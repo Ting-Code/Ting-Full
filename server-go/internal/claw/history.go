@@ -19,12 +19,13 @@ const (
 )
 
 type pendingAction struct {
-	ToolName  string    `json:"tool_name,omitempty"`
-	Args      []string  `json:"args"`
-	Preview   string    `json:"preview"`
-	Summary   string    `json:"summary,omitempty"` // 给用户看的操作说明（做什么、对谁、内容）
-	NeedYes   bool      `json:"need_yes,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	ToolName  string          `json:"tool_name,omitempty"`
+	Args      []string        `json:"args"`
+	Preview   string          `json:"preview"`
+	Summary   string          `json:"summary,omitempty"` // 给用户看的操作说明（做什么、对谁、内容）
+	NeedYes   bool            `json:"need_yes,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	Batch     []pendingAction `json:"batch,omitempty"` // 同一次确认里的后续写操作；只挂在队头
 }
 
 type chatState struct {
@@ -145,8 +146,7 @@ func (m *memoryStore) snapshot(key string, now time.Time) (msgs []chatMessage, p
 		if now.Sub(st.Pending.CreatedAt) > pendingTTL {
 			st.Pending = nil
 		} else {
-			cp := *st.Pending
-			pending = &cp
+			pending = clonePending(st.Pending)
 		}
 	}
 	return msgs, pending
@@ -184,8 +184,7 @@ func (m *memoryStore) setPending(key string, now time.Time, pending *pendingActi
 	if pending == nil {
 		st.Pending = nil
 	} else {
-		cp := *pending
-		st.Pending = &cp
+		st.Pending = clonePending(pending)
 	}
 	st.UpdatedAt = now
 	m.saveLocked(key)
@@ -219,3 +218,66 @@ func (m *memoryStore) purgeLocked(now time.Time) {
 		}
 	}
 }
+
+
+// clonePending 深拷贝待确认操作（含同批后续项）。
+func clonePending(p *pendingAction) *pendingAction {
+	if p == nil {
+		return nil
+	}
+	cp := *p
+	if len(p.Args) > 0 {
+		cp.Args = append([]string(nil), p.Args...)
+	}
+	if len(p.Batch) > 0 {
+		cp.Batch = make([]pendingAction, len(p.Batch))
+		for i := range p.Batch {
+			item := p.Batch[i]
+			item.Batch = nil
+			if len(p.Batch[i].Args) > 0 {
+				item.Args = append([]string(nil), p.Batch[i].Args...)
+			}
+			cp.Batch[i] = item
+		}
+	}
+	return &cp
+}
+
+// pendingActions 展开队头及其同批后续项，顺序与登记时一致。
+func pendingActions(p *pendingAction) []pendingAction {
+	if p == nil {
+		return nil
+	}
+	out := make([]pendingAction, 0, 1+len(p.Batch))
+	head := *p
+	head.Batch = nil
+	out = append(out, head)
+	for _, item := range p.Batch {
+		cp := item
+		cp.Batch = nil
+		out = append(out, cp)
+	}
+	return out
+}
+
+// mergePendingBatch 把同一次确认里的多条写操作收成队头+Batch。
+func mergePendingBatch(items []*pendingAction) *pendingAction {
+	if len(items) == 0 {
+		return nil
+	}
+	head := clonePending(items[0])
+	head.Batch = nil
+	for _, it := range items[1:] {
+		if it == nil {
+			continue
+		}
+		cp := *it
+		cp.Batch = nil
+		if len(it.Args) > 0 {
+			cp.Args = append([]string(nil), it.Args...)
+		}
+		head.Batch = append(head.Batch, cp)
+	}
+	return head
+}
+

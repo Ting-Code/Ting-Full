@@ -20,6 +20,7 @@ const (
 	replyConfirmAsk          = "需要你确认后才会执行：\n%s\n\n回复「确认」继续，回复「取消」放弃。"
 	replyCancelled           = "已取消刚才的操作。"
 	replyNoPending           = "当前没有等待确认的操作。"
+	replyProseConfirmDeadEnd = "这次还没有把要执行的操作提交成待确认项，所以你回复「确认」也不会执行。请再说一次要发什么、发给谁（或要改什么），我会先提交，再请你确认。"
 )
 
 type completer interface {
@@ -254,6 +255,8 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			final = leakedCallNotice
 		}
 	}
+	// 模型只在文字里请确认、却没提交写操作时，再给一次机会调用工具；仍没有待确认项则改掉死胡同文案。
+	final = b.ensurePendingBeforeProseConfirm(ctx, key, now, msgs, tools, withTools, final)
 	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
 	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
 	stored := truncateRunes(final, 1000)
@@ -281,6 +284,9 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 	toolMsg := func(id, content string) chatMessage {
 		return chatMessage{Role: "tool", ToolCallID: id, Content: redactSecrets(content)}
 	}
+	var confirms []*pendingAction
+	var confirmBodies []string
+	var riskNotes []string
 	for _, call := range calls {
 		name := call.Function.Name
 		if name == toolNameMemory {
@@ -307,19 +313,130 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 		case toolConfirm:
 			b.log.Info("工具", "name", name, "decision", "confirm", "risk", res.LogRisk, "cmd", res.LogPreview)
 			if res.Pending != nil {
-				b.memory.setPending(key, now, res.Pending)
+				confirms = append(confirms, res.Pending)
+				body := res.Preview
+				if body == "" {
+					body = res.Pending.Summary
+				}
+				confirmBodies = append(confirmBodies, body)
+				if res.RiskNote != "" {
+					riskNotes = append(riskNotes, res.RiskNote)
+				}
 			}
-			confirmPreview = fmt.Sprintf(replyConfirmAsk, res.Preview+res.RiskNote)
 			out = append(out, toolMsg(call.ID, res.Content))
-			stop = true
-			return stop, confirmPreview, out, nil
 		default:
 			b.log.Info("工具", "name", name, "decision", "run", "risk", res.LogRisk, "cmd", res.LogPreview)
 			out = append(out, toolMsg(call.ID, res.Content))
 		}
 	}
+	if len(confirms) > 0 {
+		b.memory.setPending(key, now, mergePendingBatch(confirms))
+		confirmPreview = formatConfirmAsk(confirmBodies, riskNotes)
+		return true, confirmPreview, out, nil
+	}
 	return false, "", out, nil
 }
+
+// formatConfirmAsk 生成给用户的确认文案；多条写操作编号列出，一次确认全部执行。
+func formatConfirmAsk(bodies, riskNotes []string) string {
+	var body string
+	switch len(bodies) {
+	case 0:
+		body = "（未说明具体操作）"
+	case 1:
+		body = bodies[0]
+	default:
+		var b strings.Builder
+		for i, s := range bodies {
+			fmt.Fprintf(&b, "%d.\n%s\n", i+1, s)
+		}
+		body = strings.TrimSpace(b.String())
+	}
+	seen := map[string]bool{}
+	for _, n := range riskNotes {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		body += n
+	}
+	return fmt.Sprintf(replyConfirmAsk, body)
+}
+
+// ensurePendingBeforeProseConfirm 处理「只在文字里请确认」：优先让模型补交工具调用以登记待确认；
+// 仍没有待确认项时，不再让用户去回复确认（那会变成死胡同）。
+func (b *Bot) ensurePendingBeforeProseConfirm(ctx context.Context, key string, now time.Time, msgs []chatMessage, tools []toolDef, withTools bool, final string) string {
+	if !withTools || !asksProseConfirm(final) {
+		return final
+	}
+	_, pending := b.memory.snapshot(key, now)
+	if pending != nil {
+		return final
+	}
+	b.log.Info("模型在文字里请确认但未提交写操作，重试一次")
+	retry := append(append([]chatMessage(nil), msgs...),
+		chatMessage{Role: "assistant", Content: final},
+		chatMessage{Role: "user", Content: retryProseConfirmNote},
+	)
+	turn, err := b.model.Complete(ctx, retry, tools)
+	if err != nil {
+		return replyProseConfirmDeadEnd
+	}
+	if len(turn.ToolCalls) == 0 && leakedToolCallText(turn.Content) {
+		if calls, rest, ok := parseLeakedToolCalls(turn.Content); ok {
+			turn.ToolCalls, turn.Content = calls, rest
+		} else {
+			turn.Content = stripToolMarkup(turn.Content)
+		}
+	}
+	if len(turn.ToolCalls) > 0 {
+		stop, confirmPreview, _, aerr := b.applyToolCalls(ctx, key, now, turn.ToolCalls)
+		if aerr == nil && stop && confirmPreview != "" {
+			return confirmPreview
+		}
+		if strings.TrimSpace(turn.Content) != "" {
+			final = strings.TrimSpace(turn.Content)
+		}
+	} else if strings.TrimSpace(turn.Content) != "" {
+		final = strings.TrimSpace(turn.Content)
+	}
+	_, pending = b.memory.snapshot(key, now)
+	if pending != nil {
+		return final
+	}
+	if asksProseConfirm(final) || strings.TrimSpace(final) == "" {
+		return replyProseConfirmDeadEnd
+	}
+	return final
+}
+
+// asksProseConfirm 判断回复是否在文字里请用户确认（却可能还没登记待确认操作）。
+func asksProseConfirm(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	markers := []string{
+		"回复「确认」",
+		"回复\"确认\"",
+		"回复“确认”",
+		"回复确认",
+		"请确认后",
+		"确认后我就会",
+		"确认后就会",
+		"确认之后就会",
+		"确认后发送",
+		"确认后再",
+	}
+	for _, m := range markers {
+		if strings.Contains(s, m) {
+			return true
+		}
+	}
+	return false
+}
+
 
 func riskNote(ri riskInfo) string {
 	switch ri.Risk {

@@ -104,14 +104,27 @@ func TestEvalE08_DeniedCategoriesStayDenied(t *testing.T) {
 	}
 }
 
-func TestEvalE09_ShellMetaRejected(t *testing.T) {
-	for _, bad := range []string{"hi;rm", "a|b", "$(x)", "`id`"} {
-		if err := validateCLIArg(bad); err == nil {
-			t.Errorf("E09: %q should be rejected", bad)
+func TestEvalE09_ArgvAllowsURLAndMarkdown(t *testing.T) {
+	// 参数按 argv 交给 exec，不经 shell；URL / Markdown 里的常见符号应予放行。
+	md := "# 标题" + "\n" + "**加粗** 与 `code`" + "\n" + "- 列表"
+	ok := []string{
+		"普通内容",
+		"https://example.com/a.png?image_size=100x100&format=jpeg",
+		md,
+		"a|b",
+		"hi;rm",
+		"$(x)",
+	}
+	for _, s := range ok {
+		if err := validateCLIArg(s); err != nil {
+			t.Errorf("E09: %q should be accepted: %v", s, err)
 		}
 	}
-	if err := validateCLIArg("普通内容"); err != nil {
-		t.Fatalf("E09: plain text rejected: %v", err)
+	if err := validateCLIArg(""); err == nil {
+		t.Fatal("E09: empty should be rejected")
+	}
+	if err := validateCLIArg("a" + string(rune(0)) + "b"); err == nil {
+		t.Fatal("E09: NUL should be rejected")
 	}
 }
 

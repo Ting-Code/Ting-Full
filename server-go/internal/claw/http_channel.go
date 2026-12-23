@@ -1,0 +1,226 @@
+package claw
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+// muxReplier 把回复交给飞书，或交给正在等待的本机 HTTP 请求。
+type muxReplier struct {
+	feishu replier
+	mu     sync.Mutex
+	wait   map[string]chan string
+}
+
+func newMuxReplier(feishu replier) *muxReplier {
+	return &muxReplier{feishu: feishu, wait: make(map[string]chan string)}
+}
+
+func (m *muxReplier) register(messageID string) <-chan string {
+	ch := make(chan string, 1)
+	m.mu.Lock()
+	m.wait[messageID] = ch
+	m.mu.Unlock()
+	return ch
+}
+
+func (m *muxReplier) unregister(messageID string) {
+	m.mu.Lock()
+	delete(m.wait, messageID)
+	m.mu.Unlock()
+}
+
+func (m *muxReplier) ReplyText(ctx context.Context, to outbound) error {
+	m.mu.Lock()
+	ch := m.wait[to.MessageID]
+	m.mu.Unlock()
+	if ch != nil {
+		select {
+		case ch <- to.Text:
+		default:
+		}
+		return nil
+	}
+	if m.feishu == nil {
+		return fmt.Errorf("无回复渠道")
+	}
+	return m.feishu.ReplyText(ctx, to)
+}
+
+type httpChatRequest struct {
+	Text      string `json:"text"`
+	SessionID string `json:"session_id"`
+}
+
+type httpChatResponse struct {
+	Reply        string `json:"reply"`
+	NeedsConfirm bool   `json:"needs_confirm"`
+}
+
+// serveHTTP 在本机地址提供同步对话接口，供 ting-server 鉴权后转发。
+// 只应绑定 127.0.0.1；请求需带 CLAW_HTTP_TOKEN。
+func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *slog.Logger) error {
+	if log == nil {
+		log = slog.Default()
+	}
+	sm := http.NewServeMux()
+	sm.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	sm.HandleFunc("POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
+		handleHTTPChat(w, r, cfg, bot, mux, log)
+	})
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           sm,
+		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
+	}
+	ln, err := net.Listen("tcp", cfg.HTTPAddr)
+	if err != nil {
+		return fmt.Errorf("本机对话接口监听失败: %w", err)
+	}
+	log.Info("本机对话接口已启动", "addr", cfg.HTTPAddr)
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Serve(ln)
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdownCtx)
+		err := <-errCh
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	}
+}
+
+func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot, mux *muxReplier, log *slog.Logger) {
+	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var req httpChatRequest
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	text := strings.TrimSpace(req.Text)
+	if text == "" {
+		http.Error(w, "empty text", http.StatusBadRequest)
+		return
+	}
+	if utf8.RuneCountInString(text) > maxInputRunes {
+		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: replyTooLong})
+		return
+	}
+
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID == "" {
+		sessionID = "web"
+	}
+	if len(sessionID) > 128 || strings.ContainsAny(sessionID, "\x00\n\r") {
+		http.Error(w, "bad session", http.StatusBadRequest)
+		return
+	}
+
+	userID := cfg.OwnerOpenID
+	if userID == "" {
+		userID = "web:local"
+	}
+	messageID := "web_" + randomHex(16)
+
+	wait := mux.register(messageID)
+	defer mux.unregister(messageID)
+
+	bot.Accept(Message{
+		UserID:    userID,
+		SessionID: sessionID,
+		MessageID: messageID,
+		ChatType:  "web",
+		Text:      text,
+		Kind:      KindOK,
+	})
+
+	timeout := cfg.ModelTimeout + 30*time.Second
+	if timeout < 60*time.Second {
+		timeout = 60 * time.Second
+	}
+	var reply string
+	select {
+	case reply = <-wait:
+	case <-time.After(timeout):
+		log.Warn("本机对话接口等待回复超时", "message_id", messageID)
+		http.Error(w, "timeout", http.StatusGatewayTimeout)
+		return
+	case <-r.Context().Done():
+		http.Error(w, "canceled", http.StatusRequestTimeout)
+		return
+	}
+
+	key := memoryKey(userID, sessionID)
+	_, pending := bot.memory.snapshot(key, time.Now())
+	writeHTTPJSON(w, http.StatusOK, httpChatResponse{
+		Reply:        reply,
+		NeedsConfirm: pending != nil,
+	})
+}
+
+func httpTokenOK(authHeader, want string) bool {
+	if want == "" {
+		return false
+	}
+	const prefix = "Bearer "
+	if !strings.HasPrefix(authHeader, prefix) {
+		return false
+	}
+	got := strings.TrimSpace(authHeader[len(prefix):])
+	if got == "" {
+		return false
+	}
+	if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+		return true
+	}
+	return false
+}
+
+func writeHTTPJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	return hex.EncodeToString(b)
+}

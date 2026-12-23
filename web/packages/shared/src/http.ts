@@ -57,8 +57,12 @@ async function request<T>(config: AxiosRequestConfig): Promise<T> {
 }
 
 export const http = {
-  get: <T>(url: string, params?: object) => request<T>({ method: 'GET', url, params }),
-  post: <T>(url: string, data?: unknown) => request<T>({ method: 'POST', url, data }),
-  put: <T>(url: string, data?: unknown) => request<T>({ method: 'PUT', url, data }),
-  delete: <T>(url: string, params?: object) => request<T>({ method: 'DELETE', url, params }),
+  get: <T>(url: string, params?: object, config?: AxiosRequestConfig) =>
+    request<T>({ method: 'GET', url, params, ...config }),
+  post: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) =>
+    request<T>({ method: 'POST', url, data, ...config }),
+  put: <T>(url: string, data?: unknown, config?: AxiosRequestConfig) =>
+    request<T>({ method: 'PUT', url, data, ...config }),
+  delete: <T>(url: string, params?: object, config?: AxiosRequestConfig) =>
+    request<T>({ method: 'DELETE', url, params, ...config }),
 };

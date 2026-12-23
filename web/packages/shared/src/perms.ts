@@ -43,6 +43,9 @@ export const PERMS = {
     update: 'doc:doc:update',
     delete: 'doc:doc:delete',
   },
+  agent: {
+    chat: 'agent:chat:use',
+  },
 } as const;
 
 /** 超级管理员的权限码是 *，拥有全部权限 */

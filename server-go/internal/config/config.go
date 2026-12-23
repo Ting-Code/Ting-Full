@@ -26,6 +26,10 @@ type Config struct {
 	Redis Redis
 	Auth  Auth
 	Mail  Mail
+
+	// Claw 是独立进程 ting-claw 的本机对话接口；空表示网页 Agent 对话不可用。
+	ClawURL   string
+	ClawToken string
 }
 
 type DB struct {
@@ -137,6 +141,11 @@ func Load() (*Config, error) {
 		Username: e.str("SMTP_USERNAME", ""),
 		Password: e.str("SMTP_PASSWORD", ""),
 		From:     e.str("MAIL_FROM", "no-reply@localhost"),
+	}
+	c.ClawURL = strings.TrimRight(e.str("CLAW_URL", ""), "/")
+	c.ClawToken = e.str("CLAW_TOKEN", "")
+	if c.ClawURL != "" && c.ClawToken == "" {
+		e.fail("CLAW_TOKEN", fmt.Errorf("配置了 CLAW_URL 时必须同时设置 CLAW_TOKEN"))
 	}
 
 	if c.NodeID < 0 || c.NodeID > 1023 {

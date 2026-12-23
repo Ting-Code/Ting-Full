@@ -10,6 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"ting/server/internal/agent"
 	"ting/server/internal/audit"
 	"ting/server/internal/auth"
 	"ting/server/internal/config"
@@ -56,13 +57,14 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 	authSvc := auth.NewService(db, rdb, cfg, sessions, perms, guard, aw, mailer)
 	sysSvc := system.New(db, rdb, ids, sessions, perms, aw)
 	docSvc := doc.New(db, ids)
+	agentSvc := agent.New(cfg.ClawURL, cfg.ClawToken)
 
 	jobCtx, cancel := context.WithCancel(context.Background())
 	go audit.RunRetention(jobCtx, db, cfg.LogRetention, cfg.Location)
 
 	mux := http.NewServeMux()
 	a := &App{Cfg: cfg, DB: db, RDB: rdb, Audit: aw, cancel: cancel}
-	a.routes(mux, guard, authSvc, sysSvc, docSvc)
+	a.routes(mux, guard, authSvc, sysSvc, docSvc, agentSvc)
 
 	h := httpx.Chain(mux,
 		httpx.Recover,
@@ -83,7 +85,7 @@ func (a *App) Close() {
 	_ = a.DB.Close()
 }
 
-func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Service, sys *system.Service, docs *doc.Service) {
+func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Service, sys *system.Service, docs *doc.Service, agents *agent.Service) {
 	loginLimit := security.NewRateLimit(20, time.Minute)
 	emailLimit := security.NewRateLimit(5, time.Minute)
 	captchaLimit := security.NewRateLimit(60, time.Minute)
@@ -205,6 +207,9 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 	authed("POST /api/doc/proposals/{id}/accept", docs.AcceptProposal)
 
 	mux.Handle("GET /p/{slug}", http.HandlerFunc(docs.Public))
+
+	// —— agent（转发到独立 claw 进程）——
+	perm("POST /api/agent/chat", []string{"agent:chat:use"}, agents.Chat)
 
 	if spa := web.NewSPA(a.Cfg.StaticDir); spa != nil && web.Exists(a.Cfg.StaticDir) {
 		slog.Info("托管前端静态资源", "dir", a.Cfg.StaticDir)

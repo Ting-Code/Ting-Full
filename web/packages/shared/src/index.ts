@@ -5,3 +5,4 @@ export * from './api/system';
 export * from './api/monitor';
 export { PERMS, hasPermission } from './perms';
 export * from './api/doc';
+export * from './api/agent';

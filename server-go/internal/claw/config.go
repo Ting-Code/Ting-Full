@@ -5,6 +5,7 @@ package claw
 import (
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -65,6 +66,10 @@ type Config struct {
 
 	// DataDir 保存对话记录和长期记忆。为空表示只放内存。
 	DataDir string
+
+	// HTTPAddr 本机对话接口，例如 127.0.0.1:18181。空或 off 表示不开启。
+	HTTPAddr  string
+	HTTPToken string
 
 	LogLevel slog.Level
 }
@@ -204,6 +209,21 @@ func Load() (Config, error) {
 			fail("LOG_LEVEL %s", err.Error())
 		}
 	}
+	switch v := strings.TrimSpace(os.Getenv("CLAW_HTTP_ADDR")); {
+	case v == "", strings.EqualFold(v, "off"):
+		c.HTTPAddr = ""
+	default:
+		c.HTTPAddr = v
+	}
+	c.HTTPToken = strings.TrimSpace(os.Getenv("CLAW_HTTP_TOKEN"))
+	if c.HTTPAddr != "" {
+		if !httpAddrLocal(c.HTTPAddr) {
+			fail("CLAW_HTTP_ADDR 只能绑定本机地址（127.0.0.1 或 localhost）")
+		}
+		if c.HTTPToken == "" || len(c.HTTPToken) < 16 {
+			fail("开启本机对话接口时 CLAW_HTTP_TOKEN 至少 16 个字符")
+		}
+	}
 
 	if len(errs) > 0 {
 		return Config{}, fmt.Errorf("配置错误：%s", strings.Join(errs, "；"))
@@ -243,6 +263,17 @@ func (c Config) Allows(openID string) bool {
 		}
 	}
 	return false
+}
+
+// httpAddrLocal 只允许本机回环地址，避免把对话接口暴露到公网。
+func httpAddrLocal(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		// 允许 :port 形式？不允许，必须显式本机。
+		return false
+	}
+	host = strings.TrimSpace(host)
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
 // AllowedCount 是去重后的允许人数。
@@ -294,6 +325,9 @@ func (c Config) Redact(s string) string {
 	if c.ModelAPIKey != "" {
 		s = strings.ReplaceAll(s, c.ModelAPIKey, "[redacted]")
 	}
+	if c.HTTPToken != "" {
+		s = strings.ReplaceAll(s, c.HTTPToken, "[redacted]")
+	}
 	return s
 }
 
@@ -313,6 +347,7 @@ func (c Config) LogArgs() []any {
 		"lark_cli", c.LarkCLIPath != "",
 		"tool_rounds", c.ToolMaxRounds,
 		"data_dir", c.DataDir,
+		"http_addr", c.HTTPAddr,
 	}
 }
 

@@ -3,6 +3,7 @@ package claw
 import (
 	"context"
 	"log/slog"
+	"sync"
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
@@ -10,6 +11,7 @@ import (
 )
 
 // Start 建立飞书长连接并阻塞到 ctx 取消。校验令牌和加密密钥必须留空，长连接模式不使用它们。
+// 若配置了本机对话接口，会同时在 127.0.0.1 上提供 HTTP，供 ting-server 转发网页对话。
 func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if log == nil {
 		log = slog.Default()
@@ -23,11 +25,30 @@ func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	bot := New(ctx, cfg, log, model, newFeishuReply(cfg))
+	mux := newMuxReplier(newFeishuReply(cfg))
+	bot := New(ctx, cfg, log, model, mux)
+
+	var httpWG sync.WaitGroup
+	var httpErr error
+	if cfg.HTTPAddr != "" {
+		httpWG.Add(1)
+		go func() {
+			defer httpWG.Done()
+			if err := serveHTTP(ctx, cfg, bot, mux, log); err != nil {
+				httpErr = err
+				log.Error("本机对话接口退出", "err", cfg.Redact(err.Error()))
+			}
+		}()
+	}
+
 	err = runSocket(ctx, cfg, bot)
 	bot.Wait()
+	httpWG.Wait()
 	if err != nil && ctx.Err() != nil {
-		return nil
+		err = nil
+	}
+	if err == nil {
+		err = httpErr
 	}
 	return err
 }

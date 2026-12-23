@@ -100,6 +100,8 @@ set +a
 | `TOOL_MAX_ROUNDS` | 每条消息工具往返上限，默认 `6`（可设 1 到 8） |
 | `CLAW_DATA_DIR` | 对话记录和长期记忆目录。默认 `/opt/ting-claw/lark-home/claw-data`（该目录不存在时退回用户配置目录）；填 `off` 只放内存 |
 | `LOG_LEVEL` | 默认 `info` |
+| `CLAW_HTTP_ADDR` | 本机对话接口，如 `127.0.0.1:18181`；空或 `off` 关闭 |
+| `CLAW_HTTP_TOKEN` | 开启本机接口时必填（≥16 字符），与网站 `CLAW_TOKEN` 一致 |
 
 密钥只放环境变量。示例文件里全是占位符。
 
@@ -131,7 +133,7 @@ go build -trimpath -ldflags="-s -w" -o claw ./cmd/claw
 - 不把助理嵌进网站进程，也不做 Docker 镜像
 - 不以用户身份跑飞书 CLI；日历/部分文档若应用权限不足会失败
 - 不对接 Grok Bot；不在本进程内装 Node / OpenClaw
-- 其它渠道（浏览器页等）与其它 CLI（如抖音）尚未接入；扩展点见 internal/claw 的 Message/Accept 与 toolPlugin
+- 浏览器页已通过本机 HTTP（`CLAW_HTTP_ADDR`，仅 127.0.0.1）接入；网站 `ting-server` 鉴权后转发。其它 CLI（如抖音）尚未接入；扩展点见 internal/claw 的 Message/Accept 与 toolPlugin
 
 ## 飞书 CLI 与记忆
 

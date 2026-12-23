@@ -83,6 +83,9 @@ func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *
 	sm.HandleFunc("POST /v1/chat", func(w http.ResponseWriter, r *http.Request) {
 		handleHTTPChat(w, r, cfg, bot, mux, log)
 	})
+	sm.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
+		handleHTTPHistory(w, r, cfg, bot)
+	})
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -191,6 +194,57 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		Reply:        reply,
 		NeedsConfirm: pending != nil,
 	})
+}
+
+type httpHistoryMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type httpHistoryResponse struct {
+	Messages     []httpHistoryMessage `json:"messages"`
+	NeedsConfirm bool                 `json:"needs_confirm"`
+}
+
+// webSessionID 判断是否为网页渠道的会话。只允许 web:<用户ID>，不接受飞书会话或其他标识。
+func webSessionID(id string) bool {
+	rest, ok := strings.CutPrefix(id, "web:")
+	if !ok || rest == "" || len(rest) > 20 {
+		return false
+	}
+	for _, c := range rest {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// handleHTTPHistory 只读返回某个网页会话的最近对话，以及是否还有等待确认的操作。
+// 不触发模型，也不改动会话状态。
+func handleHTTPHistory(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
+	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if !webSessionID(sessionID) {
+		http.Error(w, "bad session", http.StatusBadRequest)
+		return
+	}
+	userID := cfg.OwnerOpenID
+	if userID == "" {
+		userID = "web:local"
+	}
+	msgs, pending := bot.memory.snapshot(memoryKey(userID, sessionID), time.Now())
+	out := httpHistoryResponse{Messages: []httpHistoryMessage{}, NeedsConfirm: pending != nil}
+	for _, m := range msgs {
+		if (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
+			continue
+		}
+		out.Messages = append(out.Messages, httpHistoryMessage{Role: m.Role, Content: m.Content})
+	}
+	writeHTTPJSON(w, http.StatusOK, out)
 }
 
 func httpTokenOK(authHeader, want string) bool {

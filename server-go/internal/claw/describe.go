@@ -2,20 +2,26 @@ package claw
 
 import (
 	"strings"
+	"unicode"
 )
 
 // describeCLIAction 把一条待确认的 CLI 命令写成给用户看的说明：
-// 做什么（取 CLI 自己 --help 的第一行描述）、对谁/对哪个对象、内容是什么，最后附上原始命令。
+// 做什么（简短中文说明）、对谁/对哪个对象、内容是什么，最后附上原始命令。
 // 只按参数形式归纳，不按命令清单判断；认不出的参数原样列出。
 func describeCLIAction(args []string, help string) string {
 	cmd := formatCLICmd(args)
 	path := commandPath(args)
 	var lines []string
-	what := helpSummary(help)
-	if what != "" {
+	what := chineseHelpSummary(help)
+	switch {
+	case what != "" && len(path) > 0:
 		lines = append(lines, "操作："+what+"（"+strings.Join(path, " ")+"）")
-	} else if len(path) > 0 {
-		lines = append(lines, "操作："+strings.Join(path, " "))
+	case what != "":
+		lines = append(lines, "操作："+what)
+	case len(path) > 0:
+		lines = append(lines, "操作：执行命令 "+strings.Join(path, " "))
+	default:
+		lines = append(lines, "操作：执行一条命令")
 	}
 
 	flags, positional := splitFlags(args[len(path):])
@@ -111,8 +117,30 @@ func splitFlags(args []string) (flags []cliFlag, positional []string) {
 	return flags, positional
 }
 
-// helpSummary 取 CLI --help 输出的第一行描述。
-func helpSummary(help string) string {
+// maxChineseHelpRunes 是确认说明里直接采用中文帮助描述的长度上限。
+const maxChineseHelpRunes = 40
+
+// chineseHelpSummary 只在 CLI --help 第一行是简短中文时采用它；
+// 英文或过长的描述返回空，由调用方改用命令路径，避免把截断的英文句子给用户看。
+func chineseHelpSummary(help string) string {
+	line := helpFirstLine(help)
+	if line == "" || !hasHan(line) || len([]rune(line)) > maxChineseHelpRunes {
+		return ""
+	}
+	return line
+}
+
+func hasHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// helpFirstLine 取 CLI --help 输出的第一行描述。
+func helpFirstLine(help string) string {
 	for _, ln := range strings.Split(help, "\n") {
 		ln = strings.TrimSpace(ln)
 		if ln == "" {
@@ -121,12 +149,17 @@ func helpSummary(help string) string {
 		if strings.HasPrefix(ln, "Usage:") || strings.HasPrefix(ln, "Risk:") {
 			return ""
 		}
-		return truncateRunes(ln, 120)
+		return ln
 	}
 	return ""
 }
 
+// quoteShort 截短确认说明里的内容。确认说明里不用「回复过长」这类回复截断提示，超长只加省略号。
 func quoteShort(s string, max int) string {
 	s = strings.TrimSpace(s)
-	return "「" + truncateRunes(s, max) + "」"
+	rs := []rune(s)
+	if len(rs) > max {
+		s = string(rs[:max]) + "…"
+	}
+	return "「" + s + "」"
 }

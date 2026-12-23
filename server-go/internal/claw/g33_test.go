@@ -163,7 +163,7 @@ func TestConfirmTextSaysWhatAndToWhom(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("%#v", got)
 	}
-	for _, want := range []string{"操作：Send a message", "对象：用户 ou_example", "内容：「你好」", "命令：lark-cli im +messages-send", "确认", "取消"} {
+	for _, want := range []string{"操作：执行命令 im +messages-send", "对象：用户 ou_example", "内容：「你好」", "命令：lark-cli im +messages-send", "确认", "取消"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("confirm text missing %q: %s", want, got[0])
 		}
@@ -192,7 +192,7 @@ func TestConfirmDocUpdateDescribesTargetAndFailureIsReported(t *testing.T) {
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_cf3", "text", `{"text":"在文档末尾加一段"}`))
 	bot.Wait()
 	got := reply.snapshot()
-	if len(got) != 1 || !strings.Contains(got[0], "操作：Update a Lark document") || !strings.Contains(got[0], "对象：文档 ExampleDoc") || !strings.Contains(got[0], "内容：「新的一段」") || !strings.Contains(got[0], "--command append") {
+	if len(got) != 1 || !strings.Contains(got[0], "操作：执行命令 docs +update") || !strings.Contains(got[0], "对象：文档 ExampleDoc") || !strings.Contains(got[0], "内容：「新的一段」") || !strings.Contains(got[0], "--command append") {
 		t.Fatalf("confirm %#v", got)
 	}
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_cf4", "text", `{"text":"确认"}`))

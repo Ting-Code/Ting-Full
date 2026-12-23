@@ -16,15 +16,50 @@ export default function AgentChatPage() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [items, sending]);
 
+  // 打开页面时读回当前用户网页会话的最近对话，并恢复等待确认的按钮。
+  useEffect(() => {
+    let cancelled = false;
+    agentApi
+      .history()
+      .then((res) => {
+        if (cancelled) {
+          return;
+        }
+        const restored: ChatItem[] = (res.messages ?? []).map((m, i) => ({
+          id: `h-${i}`,
+          role: m.role === 'user' ? 'user' : 'assistant',
+          text: m.content,
+        }));
+        setItems((prev) => [...restored, ...prev]);
+        if (res.needsConfirm) {
+          setPendingConfirm(true);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          message.error(error instanceof Error ? error.message : '读取历史对话失败');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingHistory(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [message]);
+
   async function send(raw: string) {
     const content = raw.trim();
-    if (!content || sending) {
+    if (!content || sending || loadingHistory) {
       return;
     }
     const userItem: ChatItem = { id: `u-${Date.now()}`, role: 'user', text: content };
@@ -68,7 +103,8 @@ export default function AgentChatPage() {
       styles={{ body: { display: 'flex', flexDirection: 'column', height: 'calc(100vh - 180px)', minHeight: 420 } }}
     >
       <div style={{ flex: 1, overflow: 'auto', paddingRight: 8, marginBottom: 16 }}>
-        {items.length === 0 && (
+        {loadingHistory && <Typography.Text type="secondary">正在读取历史对话…</Typography.Text>}
+        {!loadingHistory && items.length === 0 && (
           <Typography.Paragraph type="secondary">
             在这里和个人助理对话。写操作仍会先请你确认；确认后才会执行。
           </Typography.Paragraph>
@@ -121,7 +157,7 @@ export default function AgentChatPage() {
           onChange={(e) => setText(e.target.value)}
           placeholder="输入消息，Enter 发送，Shift+Enter 换行"
           autoSize={{ minRows: 2, maxRows: 6 }}
-          disabled={sending}
+          disabled={sending || loadingHistory}
           onPressEnter={(e) => {
             if (!e.shiftKey) {
               e.preventDefault();
@@ -133,6 +169,7 @@ export default function AgentChatPage() {
           type="primary"
           icon={<SendOutlined />}
           loading={sending}
+          disabled={loadingHistory}
           onClick={() => void send(text)}
           style={{ height: 'auto' }}
         >

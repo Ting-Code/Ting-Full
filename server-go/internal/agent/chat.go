@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,6 +16,13 @@ import (
 	"ting/server/internal/httpx"
 	"ting/server/internal/security"
 )
+
+// proxyTimeout 是转发到 claw 的等待上限，与浏览器端对话请求的超时一致。
+const proxyTimeout = 180 * time.Second
+
+// chatWriteTimeout 是网页对话接口的写出时限。服务器全局 WriteTimeout 为 60 秒，
+// 会在助理还没回复时截断响应；这里只对对话接口放宽到略长于代理等待时间。
+const chatWriteTimeout = proxyTimeout + 10*time.Second
 
 type Service struct {
 	base   string
@@ -32,7 +40,7 @@ func New(baseURL, token string) *Service {
 		base:  baseURL,
 		token: token,
 		client: &http.Client{
-			Timeout: 180 * time.Second,
+			Timeout: proxyTimeout,
 		},
 	}
 }
@@ -56,12 +64,38 @@ type clawResp struct {
 	NeedsConfirm bool   `json:"needs_confirm"`
 }
 
+type historyMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type historyResp struct {
+	Messages     []historyMessage `json:"messages"`
+	NeedsConfirm bool             `json:"needsConfirm"`
+}
+
+type clawHistoryResp struct {
+	Messages     []historyMessage `json:"messages"`
+	NeedsConfirm bool             `json:"needs_confirm"`
+}
+
+// webSession 是当前登录用户在网页渠道的会话标识，与 claw 里的飞书会话分开。
+func webSession(r *http.Request) string {
+	p := security.MustUser(r)
+	return fmt.Sprintf("web:%d", p.UserID)
+}
+
+// extendWriteDeadline 只放宽当前请求的写出截止时间，不改服务器全局 WriteTimeout。
+func extendWriteDeadline(w http.ResponseWriter, d time.Duration) {
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
+}
+
 // Chat 转发一条用户消息到 claw，返回助理回复。
-func (s *Service) Chat(_ http.ResponseWriter, r *http.Request) (any, error) {
+func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 	if s == nil || s.base == "" {
 		return nil, httpx.Biz("个人助理未配置")
 	}
-	p := security.MustUser(r)
+	extendWriteDeadline(w, chatWriteTimeout)
 	var req chatReq
 	if err := httpx.Decode(r, &req); err != nil {
 		return nil, err
@@ -76,7 +110,7 @@ func (s *Service) Chat(_ http.ResponseWriter, r *http.Request) (any, error) {
 
 	body, err := json.Marshal(clawReq{
 		Text:      text,
-		SessionID: fmt.Sprintf("web:%d", p.UserID),
+		SessionID: webSession(r),
 	})
 	if err != nil {
 		return nil, err
@@ -106,11 +140,59 @@ func (s *Service) Chat(_ http.ResponseWriter, r *http.Request) (any, error) {
 			return nil, httpx.Biz("个人助理响应格式异常")
 		}
 		return chatResp{Reply: out.Reply, NeedsConfirm: out.NeedsConfirm}, nil
-	case http.StatusUnauthorized:
-		return nil, httpx.Biz("个人助理鉴权失败，请检查服务器配置")
-	case http.StatusGatewayTimeout, http.StatusRequestTimeout:
-		return nil, httpx.Biz("个人助理处理超时，请稍后再试")
 	default:
-		return nil, httpx.Biz(fmt.Sprintf("个人助理返回异常（%d）", resp.StatusCode))
+		return nil, clawStatusErr(resp.StatusCode)
+	}
+}
+
+// History 读取当前登录用户网页会话的最近对话，以及是否还有等待确认的操作。
+// 会话固定为 web:<当前用户ID>，忽略请求里可能带的任何会话参数。
+func (s *Service) History(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if s == nil || s.base == "" {
+		return nil, httpx.Biz("个人助理未配置")
+	}
+	q := url.Values{}
+	q.Set("session_id", webSession(r))
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, s.base+"/v1/history?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if s.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, httpx.Biz("个人助理暂时连不上，请稍后再试")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, httpx.Biz("个人助理响应读取失败")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, clawStatusErr(resp.StatusCode)
+	}
+	var out clawHistoryResp
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, httpx.Biz("个人助理响应格式异常")
+	}
+	msgs := make([]historyMessage, 0, len(out.Messages))
+	for _, m := range out.Messages {
+		if m.Role == "user" || m.Role == "assistant" {
+			msgs = append(msgs, m)
+		}
+	}
+	return historyResp{Messages: msgs, NeedsConfirm: out.NeedsConfirm}, nil
+}
+
+func clawStatusErr(code int) error {
+	switch code {
+	case http.StatusUnauthorized:
+		return httpx.Biz("个人助理鉴权失败，请检查服务器配置")
+	case http.StatusGatewayTimeout, http.StatusRequestTimeout:
+		return httpx.Biz("个人助理处理超时，请稍后再试")
+	default:
+		return httpx.Biz(fmt.Sprintf("个人助理返回异常（%d）", code))
 	}
 }

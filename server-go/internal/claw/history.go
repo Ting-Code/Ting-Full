@@ -19,6 +19,7 @@ const (
 )
 
 type pendingAction struct {
+	ToolName  string    `json:"tool_name,omitempty"`
 	Args      []string  `json:"args"`
 	Preview   string    `json:"preview"`
 	NeedYes   bool      `json:"need_yes,omitempty"`

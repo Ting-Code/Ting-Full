@@ -122,8 +122,8 @@ type turnResult struct {
 	ToolCalls []toolCall
 }
 
-// Complete 发送整段消息列表，可选附带 tools。
-func (m *Model) Complete(ctx context.Context, messages []chatMessage, withTools bool) (turnResult, error) {
+// Complete 发送整段消息列表；tools 非空时附带工具定义。
+func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []toolDef) (turnResult, error) {
 	if len(messages) == 0 {
 		return turnResult{}, errors.New("消息为空")
 	}
@@ -132,8 +132,8 @@ func (m *Model) Complete(ctx context.Context, messages []chatMessage, withTools 
 		Messages:  messages,
 		MaxTokens: m.cfg.ModelMaxTokens,
 	}
-	if withTools {
-		reqBody.Tools = toolDefinitions()
+	if len(tools) > 0 {
+		reqBody.Tools = tools
 		reqBody.ToolChoice = "auto"
 	}
 	payload, err := json.Marshal(reqBody)

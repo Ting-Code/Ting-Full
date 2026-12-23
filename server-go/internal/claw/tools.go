@@ -40,59 +40,13 @@ var blockedCategories = map[string]string{
 var shellMetaRunes = []rune{';', '|', '&', '$', '`', '(', ')', '<', '>', '\\', '\n', '\r'}
 
 func toolDefinitions() []toolDef {
-	desc := strings.Join([]string{
-		"通过飞书 CLI（lark-cli）以机器人身份查询或操作飞书。",
-		"args 是 lark-cli 之后的参数列表，按 argv 逐项给出，不要写 --as（程序会强制 --as bot），不要写 --yes（确认参数只能在用户确认后由程序追加）。",
-		"用法以 CLI 自带文档为准，不要凭记忆猜命令或参数：",
-		"- [\"--help\"] 或 [\"<领域>\",\"--help\"] 浏览命令；[\"<领域>\",\"<命令>\",\"--help\"] 查看某条命令的参数、身份要求和 Risk；",
-		"- [\"skills\",\"list\"] 列出内置说明，[\"skills\",\"read\",\"<名称>\"] 或 [\"skills\",\"read\",\"<名称>/<文件路径>\"] 阅读说明；",
-		"- [\"schema\",\"<service.resource.method>\"] 查看接口参数、权限和示例。",
-		"调用不熟悉的命令前，先用上面的方式确认用法。每条命令的 --help 会标明 Risk: read | write | high-risk-write。",
-		"程序按 CLI 标明的风险执行：read 直接执行；write 和 high-risk-write 不会立刻执行，会先请用户在飞书里确认，用户回复「确认」后才执行；风险无法判断时也按需要确认处理。",
-		"auth、config、profile、update 和裸 api 不可用。",
-		"注意身份：个别命令只支持用户身份（--help 里 --as 只列出 user，例如 docs +search），机器人身份用不了，不要说可以。",
-		"没有真正收到工具返回结果前，不要声称已经执行了命令。",
-	}, "")
-	params := `{
-  "type": "object",
-  "properties": {
-    "args": {
-      "type": "array",
-      "items": {"type": "string"},
-      "description": "lark-cli 参数，例如 [\"im\",\"+messages-send\",\"--help\"] 先查用法，再按帮助里的参数调用"
-    }
-  },
-  "required": ["args"],
-  "additionalProperties": false
-}`
-	memParams := `{
-  "type": "object",
-  "properties": {
-    "action": {"type": "string", "enum": ["add", "remove"], "description": "add 追加一条长期记忆，remove 删除包含 text 的记忆"},
-    "text": {"type": "string", "description": "一条简短、长期有效的事实，例如称呼、常用群、固定口径"}
-  },
-  "required": ["action", "text"],
-  "additionalProperties": false
-}`
-	return []toolDef{
-		{
-			Type: "function",
-			Function: toolDefFunction{
-				Name:        toolNameRunLarkCLI,
-				Description: desc,
-				Parameters:  json.RawMessage(params),
-			},
-		},
-		{
-			Type: "function",
-			Function: toolDefFunction{
-				Name: toolNameMemory,
-				Description: "维护当前用户的长期记忆（重启后仍保留）。只记录长期有效的信息，例如称呼、偏好、常用群或文档、固定口径；" +
-					"不要记录一次性内容、临时状态或任何密钥。已有的长期记忆会附在系统提示里，不需要再读取。",
-				Parameters: json.RawMessage(memParams),
-			},
-		},
-	}
+	// 默认工具面：飞书 CLI（当前执行插件）+ 长期记忆（核心）。
+	// 运行时以 Bot.toolDefinitions 为准；本函数供模型单测使用。
+	return []toolDef{larkCLIToolDef(), memoryToolDef()}
+}
+
+func memoryToolDef() toolDef {
+	return newMemoryPlugin(&Bot{}).Definition()
 }
 
 type toolDef struct {

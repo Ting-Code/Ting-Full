@@ -58,6 +58,7 @@
 | 2026-12-18 | claw 允许多人 | `FEISHU_OWNER_OPEN_ID` 仍可用；`FEISHU_ALLOWED_OPEN_IDS` 用逗号追加。都空则全忽略。群 @ 不按会话类型丢弃；群回复发到群会话，单聊仍走回复接口且 `reply_in_thread=false`。 |
 | 2026-12-18 | claw 独立进程 | 放在 `server-go/cmd/claw` 与 `internal/claw`，单独二进制。不由 ting-server 拉起，不接网站、MySQL、Redis。定位为**个人云助理**；飞书只是当前渠道之一（长连接 + 受控 lark-cli），只回复配置的允许名单。 |
 | 2026-12-22 | claw 定义 | **个人云助理**；飞书为当前渠道/工具面之一，不是产品全部定义。演进目标：好用的云个人助理体验（非完整复刻 Grok Bot 云电脑）。 |
+| 2026-12-23 | claw 渠道/工具边界 | 核心保留对话、记忆、模型循环、确认规则；飞书消息为渠道适配，飞书 CLI 为 toolPlugin。允许同进程少量兼容耦合（单二进制、低内存），耦合是妥协不是目的。见 cmd/claw/README.md 定义。 |
 | 2026-12-22 | claw 学习链 | 个人云助理演进对照 docs/notes/大模型应用.md G3：取其精华（工作流/工具/反思/evals/克制规划），去其糟粕（任意 shell、Node 全家桶、小云复刻 Grok 云电脑）。入口 server-go/cmd/claw/README.md「学习与演进」。 |
 | 2026-12-16 | 面试穿插实战 | 取消「关卡中不练面试怎么说」。每关：机制 → 挂常用名 → 用本关场景 1～3 句短答。整段 3 分钟项目口述仍在 R6 演示后。 |
 | 2026-12-16 | 面试高频词挂名 | 机制落地后必须补常用名。已补：`mysql` 乐观/悲观锁；`java` HashMap 冲突/红黑树/fail-fast；`sca` 缓存三连/分布式锁/令牌桶漏桶；`boot` IOC/Bean/循环依赖与 Cookie/CSRF/XSS；`面试303` 机制↔常用名表 |

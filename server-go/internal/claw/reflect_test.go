@@ -67,7 +67,7 @@ func TestReflectionErrorKeepsOriginal(t *testing.T) {
 
 type errOnReflectModel struct{ calls int }
 
-func (m *errOnReflectModel) Complete(context.Context, []chatMessage, bool) (turnResult, error) {
+func (m *errOnReflectModel) Complete(context.Context, []chatMessage, []toolDef) (turnResult, error) {
 	m.calls++
 	if m.calls == 1 {
 		return turnResult{Content: ""}, nil

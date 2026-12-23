@@ -23,7 +23,7 @@ type fakeModel struct {
 	block   <-chan struct{}
 }
 
-func (f *fakeModel) Complete(ctx context.Context, messages []chatMessage, _ bool) (turnResult, error) {
+func (f *fakeModel) Complete(ctx context.Context, messages []chatMessage, _ []toolDef) (turnResult, error) {
 	userText := ""
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" {
@@ -61,7 +61,7 @@ type scriptedModel struct {
 	i     int
 }
 
-func (s *scriptedModel) Complete(context.Context, []chatMessage, bool) (turnResult, error) {
+func (s *scriptedModel) Complete(context.Context, []chatMessage, []toolDef) (turnResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
@@ -242,8 +242,8 @@ func TestGroupMentionFromAllowedPerson(t *testing.T) {
 		if err := bot.OnMessage(context.Background(), ev); err != nil {
 			t.Fatal(err)
 		}
+		bot.Wait()
 	}
-	bot.Wait()
 	if model.callCount() != 2 {
 		t.Fatalf("calls %d", model.callCount())
 	}

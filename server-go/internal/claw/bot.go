@@ -2,14 +2,11 @@ package claw
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
-
-	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
 const (
@@ -28,17 +25,17 @@ const (
 )
 
 type completer interface {
-	Complete(ctx context.Context, messages []chatMessage, withTools bool) (turnResult, error)
+	Complete(ctx context.Context, messages []chatMessage, tools []toolDef) (turnResult, error)
 }
 
-// Bot 是个人云助理的运行时：先确认渠道事件，再在后台调用模型。
-// 当前渠道为飞书；模型可通过受控 CLI 工具操作飞书（飞书是功能之一，不是助理的全部定义）。
+// Bot 是个人云助理的运行时：对话、记忆、模型循环与确认规则在核心；
+// 飞书等渠道只负责把 Message 送进来，CLI 等执行能力以 toolPlugin 挂接。
 type Bot struct {
 	log    *slog.Logger
 	cfg    Config
 	model  completer
 	reply  replier
-	cli    cliRunner
+	tools  []toolPlugin
 	memory *memoryStore
 	long   *longMemory
 	risks  *riskCache
@@ -82,12 +79,11 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	} else {
 		long, _ = newLongMemory("")
 	}
-	return &Bot{
+	b := &Bot{
 		log:    log,
 		cfg:    cfg,
 		model:  model,
 		reply:  reply,
-		cli:    cli,
 		memory: mem,
 		long:   long,
 		risks:  newRiskCache(),
@@ -95,184 +91,22 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 		sem:    make(chan struct{}, 1),
 		base:   base,
 	}
+	b.registerDefaultTools(cli)
+	return b
 }
 
 // Wait 等到已经收下的消息处理完。
 func (b *Bot) Wait() { b.wg.Wait() }
 
-type incoming struct {
-	openID      string
-	senderType  string
-	messageID   string
-	chatID      string
-	chatType    string
-	messageType string
-	content     string
-	mentions    []Mention
-}
-
-// OnMessage 是飞书 im.message.receive_v1 的回调。不在允许名单里的人直接忽略，不调用模型。
-func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) error {
-	in, ok := parseEvent(event)
-	if !ok {
-		return nil
-	}
-	if in.senderType != "user" {
-		b.log.Debug("忽略非用户消息", "sender_type", in.senderType, "message_id", in.messageID)
-		return nil
-	}
-	if !b.cfg.Allows(in.openID) {
-		b.log.Info("忽略未授权消息", "open_id", in.openID, "message_id", in.messageID, "chat_type", in.chatType, "allowed", b.cfg.AllowedCount())
-		return nil
-	}
-	if in.messageID == "" {
-		b.log.Warn("消息缺少 message_id")
-		return nil
-	}
-	if !b.dedup.First(in.messageID, time.Now()) {
-		b.log.Info("忽略重复消息", "message_id", in.messageID)
-		return nil
-	}
-	if b.base.Err() != nil {
-		return nil
-	}
-	b.wg.Add(1)
-	go func() {
-		defer b.wg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				b.log.Error("处理消息异常", "message_id", in.messageID, "err", r)
-			}
-		}()
-		b.handle(in)
-	}()
-	return nil
-}
-
-func (b *Bot) handle(in incoming) {
-	kind, text := Extract(in.messageType, in.content, in.mentions)
-	switch kind {
-	case KindOK:
-	case KindEmpty:
-		b.send(in, replyEmpty)
-		return
-	case KindTooLong:
-		b.send(in, replyTooLong)
-		return
-	default:
-		b.send(in, replyUnsupported)
-		return
-	}
-
-	select {
-	case b.sem <- struct{}{}:
-		defer func() { <-b.sem }()
-	default:
-		b.send(in, replyBusy)
-		return
-	}
-
-	ctx, cancel := context.WithTimeout(b.base, b.cfg.ModelTimeout)
-	defer cancel()
-
-	key := memoryKey(in.openID, in.chatID)
-	now := time.Now()
-	if handled := b.handleConfirmation(ctx, in, key, text, now); handled {
-		return
-	}
-
-	b.log.Info("开始处理",
-		"message_id", in.messageID,
-		"chat_type", in.chatType,
-		"chars", len([]rune(text)),
-		"tools", b.cfg.ToolsEnabled() && b.cli != nil,
-		"max_rounds", b.cfg.ToolMaxRounds,
-	)
-	started := time.Now()
-	answer, err := b.runTurn(ctx, key, text, now)
-	if err != nil {
-		if b.base.Err() != nil {
-			b.log.Info("已停止，放弃回复", "message_id", in.messageID)
-			return
-		}
-		b.log.Error("模型请求失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()), "elapsed_ms", time.Since(started).Milliseconds())
-		b.send(in, replyModelFail)
-		return
-	}
-	answer = strings.TrimSpace(answer)
-	if answer == "" {
-		b.log.Info("回合结束", "message_id", in.messageID, "empty", true, "elapsed_ms", time.Since(started).Milliseconds())
-		b.send(in, replyModelEmpty)
-		return
-	}
-	b.log.Info("回合结束",
-		"message_id", in.messageID,
-		"reply_chars", len([]rune(answer)),
-		"elapsed_ms", time.Since(started).Milliseconds(),
-	)
-	b.send(in, truncateRunes(answer, maxReplyRunes))
-}
-
-func (b *Bot) handleConfirmation(ctx context.Context, in incoming, key, text string, now time.Time) bool {
-	_, pending := b.memory.snapshot(key, now)
-	if pending == nil {
-		if isConfirmText(text) || isCancelText(text) {
-			b.send(in, replyNoPending)
-			return true
-		}
-		return false
-	}
-	if isCancelText(text) {
-		b.memory.clearPending(key, now)
-		b.memory.append(key, now,
-			chatMessage{Role: "user", Content: text},
-			chatMessage{Role: "assistant", Content: replyCancelled},
-		)
-		b.send(in, replyCancelled)
-		return true
-	}
-	if !isConfirmText(text) {
-		// 新请求取消挂起的写操作。
-		b.memory.clearPending(key, now)
-		return false
-	}
-
-	b.memory.clearPending(key, now)
-	if b.cli == nil {
-		b.send(in, fmt.Sprintf(replyConfirmFail, "未配置飞书 CLI"))
-		return true
-	}
-	out, err := b.cli.Run(ctx, confirmedArgs(pending))
-	if err != nil && exitCodeOf(err) == exitConfirmationRequired && !pending.NeedYes {
-		// CLI 自己要求高风险确认：用户已经确认过，按 CLI 提示补上 --yes 再执行一次。
-		cp := *pending
-		cp.NeedYes = true
-		out, err = b.cli.Run(ctx, confirmedArgs(&cp))
-	}
-	if err != nil {
-		msg := fmt.Sprintf(replyConfirmFail, err.Error())
-		b.memory.append(key, now,
-			chatMessage{Role: "user", Content: text},
-			chatMessage{Role: "assistant", Content: msg},
-		)
-		b.send(in, truncateRunes(msg, maxReplyRunes))
-		return true
-	}
-	msg := fmt.Sprintf(replyConfirmOK, truncateRunes(out, 1500))
-	b.memory.append(key, now,
-		chatMessage{Role: "user", Content: text},
-		chatMessage{Role: "assistant", Content: msg},
-	)
-	b.send(in, truncateRunes(msg, maxReplyRunes))
-	return true
-}
-
 func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
-	// 文档查找说明始终附在系统提示后面，即使 MODEL_SYSTEM_PROMPT 覆盖了默认提示。
-	sys := b.cfg.SystemPrompt + "\n\n" + docLookupPrompt
-	if notes := b.long.Read(openIDFromKey(key)); notes != "" {
+	// 文档查找说明在挂了飞书 CLI 时附上；其它渠道/工具不硬塞飞书专用说明。
+	sys := b.cfg.SystemPrompt
+	if b.lookupTool(toolNameRunLarkCLI) != nil {
+		sys += "\n\n" + docLookupPrompt
+	}
+	if notes := b.long.Read(userIDFromKey(key)); notes != "" {
 		sys += "\n\n当前用户的长期记忆：\n" + notes
 	} else {
 		sys += "\n\n当前用户还没有长期记忆。"
@@ -290,7 +124,8 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	}
 	msgs = append(msgs, chatMessage{Role: "user", Content: userText})
 
-	withTools := b.cfg.ToolsEnabled() && b.cli != nil
+	tools := b.toolsForModel()
+	withTools := len(tools) > 0
 	rounds := b.cfg.ToolMaxRounds
 	if rounds <= 0 {
 		rounds = defaultMaxRounds
@@ -316,7 +151,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 			retried = true
 			b.log.Info("模型把工具调用标记写进了正文且无法解析，重试一次")
 			retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
-			if t2, err2 := b.model.Complete(ctx, retry, withTools); err2 == nil {
+			if t2, err2 := b.model.Complete(ctx, retry, tools); err2 == nil {
 				turn = t2
 				if len(turn.ToolCalls) == 0 && hasToolMarkup(turn.Content) {
 					if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
@@ -339,7 +174,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	limit := rounds
 	extended := false
 	for round := 0; round < limit; round++ {
-		turn, err := b.model.Complete(ctx, msgs, withTools)
+		turn, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
 			return "", err
 		}
@@ -358,14 +193,12 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		b.log.Info("模型回合", "round", round+1, "tool_calls", len(turn.ToolCalls), "tools", strings.Join(names, ","))
 
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: turn.Content, ToolCalls: turn.ToolCalls})
-
 		stop, confirmPreview, toolMsgs, err := b.applyToolCalls(ctx, key, now, turn.ToolCalls)
 		if err != nil {
 			return "", err
 		}
 		msgs = append(msgs, toolMsgs...)
 		if stop {
-			b.log.Info("工具回合停止", "round", round+1, "reason", "confirm_or_gate")
 			if confirmPreview != "" {
 				final = confirmPreview
 			} else if strings.TrimSpace(turn.Content) != "" {
@@ -385,7 +218,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	if !finished {
 		// 延续轮数也用完了：再问一次（仍带 tools），把写进正文的调用解析出来执行。
 		b.log.Info("工具轮次用尽，继续带工具再问一次", "rounds", limit)
-		turn2, err := b.model.Complete(ctx, msgs, withTools)
+		turn2, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
 			return "", err
 		}
@@ -413,7 +246,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		}
 	}
 	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
-	final, _, notes := b.reflect(ctx, key, now, msgs, final, withTools)
+	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
 	stored := truncateRunes(final, 1000)
 	if len(notes) > 0 {
 		// 反思中真正执行过的工具结果写进历史，下一轮用户回复「确认」或追问时模型能看到。
@@ -427,62 +260,53 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	return final, nil
 }
 
+func (b *Bot) toolsForModel() []toolDef {
+	if !b.toolsEnabled() {
+		return nil
+	}
+	return b.toolDefinitions()
+}
+
 func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, calls []toolCall) (stop bool, confirmPreview string, out []chatMessage, err error) {
 	out = make([]chatMessage, 0, len(calls))
 	toolMsg := func(id, content string) chatMessage {
 		return chatMessage{Role: "tool", ToolCallID: id, Content: redactSecrets(content)}
 	}
 	for _, call := range calls {
-		if call.Function.Name == toolNameMemory {
+		name := call.Function.Name
+		if name == toolNameMemory {
 			b.log.Info("工具", "name", toolNameMemory, "decision", "run")
-			out = append(out, toolMsg(call.ID, b.applyMemoryTool(key, call.Function.Arguments)))
+			if mp, ok := b.lookupTool(toolNameMemory).(*memoryPlugin); ok && mp != nil {
+				res := mp.HandleForUser(userIDFromKey(key), call.Function.Arguments)
+				out = append(out, toolMsg(call.ID, res.Content))
+			} else {
+				out = append(out, toolMsg(call.ID, "长期记忆工具不可用"))
+			}
 			continue
 		}
-		args, perr := parseToolArgs(call.Function.Name, call.Function.Arguments)
-		if perr != nil {
-			out = append(out, toolMsg(call.ID, "工具参数错误: "+perr.Error()))
+		p := b.lookupTool(name)
+		if p == nil {
+			b.log.Info("工具", "name", name, "decision", "deny", "reason", "unknown_tool")
+			out = append(out, toolMsg(call.ID, unknownToolResult(name).Content))
 			continue
 		}
-		ri := b.classify(ctx, args)
-		switch ri.Decision {
+		res := p.Handle(ctx, call.Function.Arguments)
+		switch res.Decision {
 		case toolDeny:
-			b.log.Info("工具", "name", call.Function.Name, "decision", "deny", "reason", ri.Reason, "cmd", formatCLICmd(args))
-			out = append(out, toolMsg(call.ID, "拒绝执行："+ri.Reason+"。"))
+			b.log.Info("工具", "name", name, "decision", "deny", "reason", res.LogReason, "cmd", res.LogPreview)
+			out = append(out, toolMsg(call.ID, res.Content))
 		case toolConfirm:
-			preview := formatCLICmd(args)
-			b.log.Info("工具", "name", call.Function.Name, "decision", "confirm", "risk", ri.Risk, "cmd", preview)
-			b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, NeedYes: ri.NeedYes, CreatedAt: now})
-			confirmPreview = fmt.Sprintf(replyConfirmAsk, preview+riskNote(ri))
-			out = append(out, toolMsg(call.ID,
-				"需要用户确认后才会执行。已向用户发出确认请求，本轮不要假装已经执行。命令: "+preview))
+			b.log.Info("工具", "name", name, "decision", "confirm", "risk", res.LogRisk, "cmd", res.LogPreview)
+			if res.Pending != nil {
+				b.memory.setPending(key, now, res.Pending)
+			}
+			confirmPreview = fmt.Sprintf(replyConfirmAsk, res.Preview+res.RiskNote)
+			out = append(out, toolMsg(call.ID, res.Content))
 			stop = true
 			return stop, confirmPreview, out, nil
 		default:
-			if b.cli == nil {
-				b.log.Info("工具", "name", call.Function.Name, "decision", "deny", "reason", "cli_missing")
-				out = append(out, toolMsg(call.ID, "飞书 CLI 未配置"))
-				continue
-			}
-			b.log.Info("工具", "name", call.Function.Name, "decision", "run", "risk", ri.Risk, "cmd", formatCLICmd(args))
-			result, rerr := b.cli.Run(ctx, args)
-			if rerr != nil && exitCodeOf(rerr) == exitConfirmationRequired {
-				// CLI 自己的高风险确认门禁：转为请用户确认，不自行加 --yes。
-				preview := formatCLICmd(args)
-				b.memory.setPending(key, now, &pendingAction{Args: args, Preview: preview, NeedYes: true, CreatedAt: now})
-				confirmPreview = fmt.Sprintf(replyConfirmAsk, preview+"\n（飞书 CLI 标记为 high-risk-write）")
-				out = append(out, toolMsg(call.ID,
-					"飞书 CLI 要求确认（high-risk-write），尚未执行。已向用户发出确认请求，本轮不要假装已经执行。命令: "+preview))
-				stop = true
-				return stop, confirmPreview, out, nil
-			}
-			if rerr != nil {
-				out = append(out, toolMsg(call.ID, "执行失败: "+rerr.Error()))
-				continue
-			}
-			if result == "" {
-				result = "（命令执行成功，没有输出）"
-			}
-			out = append(out, toolMsg(call.ID, result))
+			b.log.Info("工具", "name", name, "decision", "run", "risk", res.LogRisk, "cmd", res.LogPreview)
+			out = append(out, toolMsg(call.ID, res.Content))
 		}
 	}
 	return false, "", out, nil
@@ -500,72 +324,9 @@ func riskNote(ri riskInfo) string {
 	return ""
 }
 
-func (b *Bot) applyMemoryTool(key, raw string) string {
-	var ma memoryArgs
-	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &ma); err != nil {
-		return "工具参数错误: 不是合法 JSON"
-	}
-	res, err := b.long.Update(openIDFromKey(key), strings.TrimSpace(ma.Action), ma.Text)
-	if err != nil {
-		return "长期记忆未更新: " + err.Error()
-	}
-	return res
-}
-
-func openIDFromKey(key string) string {
+func userIDFromKey(key string) string {
 	if i := strings.Index(key, "\x1f"); i >= 0 {
 		return key[:i]
 	}
 	return key
-}
-
-func (b *Bot) send(in incoming, text string) {
-	if hasToolMarkup(text) {
-		// 兜底：任何情况下都不把工具调用标记发给用户。
-		b.log.Warn("回复里含工具调用标记，已去掉", "message_id", in.messageID)
-		text = stripToolMarkup(text)
-		if text == "" {
-			text = leakedCallNotice
-		}
-	}
-	ctx, cancel := context.WithTimeout(b.base, 15*time.Second)
-	defer cancel()
-	to := outbound{MessageID: in.messageID, ChatID: in.chatID, ChatType: in.chatType, Text: text}
-	if err := b.reply.ReplyText(ctx, to); err != nil {
-		b.log.Error("飞书回复失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()))
-	}
-}
-
-func parseEvent(event *larkim.P2MessageReceiveV1) (incoming, bool) {
-	if event == nil || event.Event == nil || event.Event.Message == nil {
-		return incoming{}, false
-	}
-	msg := event.Event.Message
-	in := incoming{
-		messageID:   deref(msg.MessageId),
-		chatID:      deref(msg.ChatId),
-		chatType:    deref(msg.ChatType),
-		messageType: deref(msg.MessageType),
-		content:     deref(msg.Content),
-	}
-	if event.Event.Sender != nil {
-		in.senderType = deref(event.Event.Sender.SenderType)
-		if event.Event.Sender.SenderId != nil {
-			in.openID = deref(event.Event.Sender.SenderId.OpenId)
-		}
-	}
-	for _, m := range msg.Mentions {
-		if m == nil {
-			continue
-		}
-		in.mentions = append(in.mentions, Mention{Key: deref(m.Key), Name: deref(m.Name)})
-	}
-	return in, true
-}
-
-func deref(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }

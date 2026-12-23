@@ -79,7 +79,7 @@ func reflectTimeOK(ctx context.Context, minRemaining time.Duration) bool {
 
 // reflect 在结果失败时做最多一轮批评再答。
 // 返回：新的回复、结果类型、再答过程中执行工具产生的记录（用于写历史）。
-func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, withTools bool) (string, reflectOutcome, []string) {
+func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, tools []toolDef) (string, reflectOutcome, []string) {
 	reason := reflectTrigger(final)
 	if reason == "" {
 		return final, reflectNone, nil
@@ -104,16 +104,16 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 		chatMessage{Role: "assistant", Content: bad},
 		chatMessage{Role: "user", Content: reflectCritiquePrompt},
 	)
-	turn, err := b.model.Complete(rctx, req, withTools)
+	turn, err := b.model.Complete(rctx, req, tools)
 	if err != nil {
 		b.log.Info("反思", "trigger", reason, "decision", "keep_original", "err", b.cfg.Redact(err.Error()))
 		return final, reflectNone, nil
 	}
-	turn = b.recoverReflectLeaks(turn, withTools)
+	turn = b.recoverReflectLeaks(turn, len(tools) > 0)
 
 	var notes []string
 	if len(turn.ToolCalls) > 0 {
-		if !withTools {
+		if len(tools) == 0 {
 			b.log.Info("反思", "trigger", reason, "decision", "keep_original", "why", "tools_disabled")
 			return final, reflectNone, nil
 		}
@@ -136,12 +136,12 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 		// 工具已执行：再要一次最终回复，这次即使再要工具也不继续执行。
 		req = append(req, chatMessage{Role: "assistant", Content: turn.Content, ToolCalls: turn.ToolCalls})
 		req = append(req, toolMsgs...)
-		turn, err = b.model.Complete(rctx, req, withTools)
+		turn, err = b.model.Complete(rctx, req, tools)
 		if err != nil {
 			b.log.Info("反思", "trigger", reason, "decision", "keep_original", "err", b.cfg.Redact(err.Error()))
 			return final, reflectNone, notes
 		}
-		turn = b.recoverReflectLeaks(turn, withTools)
+		turn = b.recoverReflectLeaks(turn, len(tools) > 0)
 		if len(turn.ToolCalls) > 0 {
 			b.log.Info("反思", "trigger", reason, "decision", "keep_original", "why", "still_wants_tools")
 			return final, reflectNone, notes

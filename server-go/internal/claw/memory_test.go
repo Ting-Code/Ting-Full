@@ -86,7 +86,7 @@ func TestRealCLIRisk(t *testing.T) {
 	if err != nil {
 		t.Skip("no lark-cli")
 	}
-	b := &Bot{cli: newLarkCLI(Config{LarkCLIPath: bin, CLITimeout: 10 * time.Second}), risks: newRiskCache()}
+	p := newLarkCLIPlugin(newLarkCLI(Config{LarkCLIPath: bin, CLITimeout: 10 * time.Second}), newRiskCache())
 	cases := []struct {
 		args []string
 		want toolDecision
@@ -105,7 +105,7 @@ func TestRealCLIRisk(t *testing.T) {
 		{[]string{"config", "show"}, toolDeny, false},
 	}
 	for _, tc := range cases {
-		ri := b.classify(context.Background(), tc.args)
+		ri := p.classify(context.Background(), tc.args)
 		if ri.Decision != tc.want || ri.NeedYes != tc.yes {
 			t.Errorf("%v: got %+v want decision %v yes %v", tc.args, ri, tc.want, tc.yes)
 		}

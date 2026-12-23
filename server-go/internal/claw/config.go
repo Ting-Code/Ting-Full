@@ -1,5 +1,5 @@
-// Package claw 是独立进程：用飞书官方长连接收允许名单里的文字，交给外部模型，
-// 模型可通过受控的飞书 CLI 工具查询或（经确认后）发消息。ting-server 不会启动它。
+// Package claw 是个人云助理的独立进程：对话、记忆、模型循环与确认规则在核心；
+// 飞书消息是当前对话渠道之一，受控飞书 CLI 是当前执行工具之一。ting-server 不会启动它。
 package claw
 
 import (
@@ -20,8 +20,8 @@ const (
 	defaultModelMaxTokens = 1024
 	defaultCLITimeout     = 30 * time.Second
 	defaultLarkCLIPath    = "/opt/ting-claw/lark-cli"
-	defaultSystemPrompt   = "你是主人的私人飞书助手 Ting云bot。" +
-		"需要查飞书或操作飞书时，调用工具 run_lark_cli。飞书 CLI 的用法以它自带的文档为准：" +
+	defaultSystemPrompt   = "你是主人的个人云助理 Ting云bot。" +
+		"可以通过多种渠道与主人对话；当前已接入飞书消息作为对话渠道之一。需要查飞书或操作飞书时，调用工具 run_lark_cli（当前挂接的执行工具之一，不是助理本身）。飞书 CLI 的用法以它自带的文档为准：" +
 		"不熟悉的命令先用 --help、skills list/read 或 schema 查清命令、参数和身份要求，不要凭记忆猜参数。" +
 		"读操作可以直接执行；写入、发送、删除等操作会先请用户确认，用户确认前不要说已经完成。" +
 		"auth、config、profile、update 和裸 api 不可用。个别命令只支持用户身份，机器人身份做不到时如实说明。" +
@@ -224,7 +224,7 @@ func defaultDataDir() string {
 	return ""
 }
 
-// ToolsEnabled 为真时模型请求会带上飞书 CLI 工具。
+// ToolsEnabled 为真时允许挂接执行类 CLI 工具（当前为飞书 CLI）。
 func (c Config) ToolsEnabled() bool {
 	return strings.TrimSpace(c.LarkCLIPath) != ""
 }

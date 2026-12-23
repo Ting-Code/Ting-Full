@@ -38,7 +38,7 @@ func TestCompleteSendsChatWithoutTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "system", Content: "只回答"}, {Role: "user", Content: "hello"}}, false)
+	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "system", Content: "只回答"}, {Role: "user", Content: "hello"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestCompleteHidesUpstreamBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "hello"}}, false)
+	_, err = m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "hello"}}, nil)
 	if err == nil || strings.Contains(err.Error(), "leaked-model-key") {
 		t.Fatalf("err %v", err)
 	}
@@ -101,7 +101,7 @@ func TestCompleteReadsTextParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "q"}}, false)
+	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "q"}}, nil)
 	if err != nil || turn.Content != "甲" {
 		t.Fatalf("%q %v", turn.Content, err)
 	}
@@ -144,7 +144,7 @@ func TestCompleteSendsToolsWhenRequested(t *testing.T) {
 	turn, err := m.Complete(context.Background(), []chatMessage{
 		{Role: "system", Content: "sys"},
 		{Role: "user", Content: "列出我的群"},
-	}, true)
+	}, toolDefinitions())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,11 +85,11 @@ type recordingModel struct {
 	flags    []bool
 }
 
-func (m *recordingModel) Complete(_ context.Context, messages []chatMessage, withTools bool) (turnResult, error) {
+func (m *recordingModel) Complete(_ context.Context, messages []chatMessage, tools []toolDef) (turnResult, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.requests = append(m.requests, append([]chatMessage(nil), messages...))
-	m.flags = append(m.flags, withTools)
+	m.flags = append(m.flags, len(tools) > 0)
 	if len(m.turns) == 0 {
 		return turnResult{Content: "（测试无更多回合）"}, nil
 	}
@@ -181,7 +181,7 @@ func TestMarkupNeverReachesUser(t *testing.T) {
 	// 兜底：即使别处传来带标记的文字，send 也会去掉。
 	reply2 := &recordingReply{}
 	bot2 := newTestBot(model, reply2, cli)
-	bot2.send(incoming{messageID: "om_x"}, "结果如下\n"+leakedDrive)
+	bot2.send(Message{MessageID: "om_x"}, "结果如下\n"+leakedDrive)
 	if got := reply2.snapshot(); len(got) != 1 || got[0] != "结果如下" {
 		t.Fatalf("send guard %#v", got)
 	}

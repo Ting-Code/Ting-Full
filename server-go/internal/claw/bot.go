@@ -118,6 +118,10 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	} else {
 		sys += "\n\n当前用户还没有长期记忆。"
 	}
+	// G3.5：仅多步请求追加短计划提示，单步不规划。
+	if needsShortPlan(userText) {
+		sys += "\n\n" + shortPlanPrompt
+	}
 	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
 	for _, h := range hist {
 		// 旧记录里可能存着之前漏出去的工具调用标记，不要再喂给模型。

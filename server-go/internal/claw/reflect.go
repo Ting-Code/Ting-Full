@@ -123,7 +123,9 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 			return final, reflectNone, nil
 		}
 		for _, m := range toolMsgs {
-			notes = append(notes, truncateRunes(m.Content, maxReflectToolRunes))
+			if clean := sanitizeToolNoteForHistory(m.Content); clean != "" {
+				notes = append(notes, clean)
+			}
 		}
 		if stop {
 			if confirmPreview != "" {

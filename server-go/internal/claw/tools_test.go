@@ -129,10 +129,12 @@ func TestConfirmAndCancelText(t *testing.T) {
 
 // fakeCLI 模拟 lark-cli：带 --help 的调用返回 help 里对应命令的帮助文本。
 type fakeCLI struct {
-	calls [][]string
-	out   string
-	err   error
-	help  map[string]string
+	calls   [][]string
+	out     string
+	err     error
+	help    map[string]string
+	byPath  map[string]string
+	errPath map[string]error
 }
 
 func (f *fakeCLI) Run(_ context.Context, args []string) (string, error) {
@@ -143,6 +145,17 @@ func (f *fakeCLI) Run(_ context.Context, args []string) (string, error) {
 			return h, nil
 		}
 		return "Usage:\n\nAvailable Commands:\n", nil
+	}
+	key := strings.Join(commandPath(args), " ")
+	if f.errPath != nil {
+		if e, ok := f.errPath[key]; ok {
+			return "", e
+		}
+	}
+	if f.byPath != nil {
+		if o, ok := f.byPath[key]; ok {
+			return o, nil
+		}
 	}
 	return f.out, f.err
 }
@@ -162,6 +175,9 @@ var testHelp = map[string]string{
 	"im messages delete": "Recall message\n\nRisk: high-risk-write (requires explicit user confirmation)\n",
 	"im +chat-list":      "List chats\n\nRisk: read\n",
 	"docs +fetch":        "Fetch doc\n\nRisk: read\n",
+	"drive +search":      "Search drive files\n\nRisk: read\n",
+	"wiki +node-list":    "List wiki nodes\n\nRisk: read\n",
+	"wiki +space-list":   "List wiki spaces\n\nRisk: read\n",
 }
 
 func TestBotConfirmBeforeSend(t *testing.T) {

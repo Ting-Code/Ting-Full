@@ -186,6 +186,12 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	for round := 0; round < limit; round++ {
 		turn, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
+			if partial := partialDocListReply(msgs); partial != "" {
+				b.log.Info("模型调用失败，改用已有文档列表回复", "err", b.cfg.Redact(err.Error()))
+				final = partial
+				finished = true
+				break
+			}
 			return "", err
 		}
 		turn = recoverLeaked(turn)
@@ -230,21 +236,31 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		b.log.Info("工具轮次用尽，继续带工具再问一次", "rounds", limit)
 		turn2, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
-			return "", err
-		}
-		turn2 = recoverLeaked(turn2)
-		if len(turn2.ToolCalls) > 0 {
-			stop, confirmPreview, _, err := b.applyToolCalls(ctx, key, now, turn2.ToolCalls)
-			if err != nil {
+			if partial := partialDocListReply(msgs); partial != "" {
+				b.log.Info("末轮模型调用失败，改用已有文档列表回复", "err", b.cfg.Redact(err.Error()))
+				final = partial
+			} else {
 				return "", err
 			}
-			if stop && confirmPreview != "" {
-				final = confirmPreview
-			} else {
-				final = replyToolRoundsExhausted
-			}
 		} else {
-			final = turn2.Content
+			turn2 = recoverLeaked(turn2)
+			if len(turn2.ToolCalls) > 0 {
+				msgs = append(msgs, chatMessage{Role: "assistant", Content: turn2.Content, ToolCalls: turn2.ToolCalls})
+				stop, confirmPreview, toolMsgs, err := b.applyToolCalls(ctx, key, now, turn2.ToolCalls)
+				if err != nil {
+					return "", err
+				}
+				msgs = append(msgs, toolMsgs...)
+				if stop && confirmPreview != "" {
+					final = confirmPreview
+				} else {
+					final = replyWhenToolsExhausted(msgs)
+				}
+			} else if strings.TrimSpace(turn2.Content) != "" {
+				final = turn2.Content
+			} else {
+				final = replyWhenToolsExhausted(msgs)
+			}
 		}
 	}
 
@@ -260,9 +276,10 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
 	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
 	stored := truncateRunes(final, 1000)
-	if len(notes) > 0 {
+	if clean := sanitizeNotesForHistory(notes); len(clean) > 0 {
 		// 反思中真正执行过的工具结果写进历史，下一轮用户回复「确认」或追问时模型能看到。
-		stored = truncateRunes(final+"\n（上一轮工具返回："+strings.Join(notes, "；")+"）", 1600)
+		// 不附 CLI --help 原文，避免网页历史把帮助文本直接展示给用户。
+		stored = truncateRunes(final+"\n（上一轮工具返回："+strings.Join(clean, "；")+"）", 1600)
 	}
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
 	b.memory.append(key, now,
@@ -436,7 +453,6 @@ func asksProseConfirm(s string) bool {
 	}
 	return false
 }
-
 
 func riskNote(ri riskInfo) string {
 	switch ri.Risk {

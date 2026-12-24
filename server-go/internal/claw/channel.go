@@ -37,7 +37,7 @@ func (b *Bot) Accept(msg Message) {
 
 	// 同一时间只处理一条消息；后来的消息排队等待，而不是马上回复「忙」。
 	// 等待有上限，超时仍回复原来的忙提示。等待发生在渠道各自的 goroutine / HTTP 请求里，不阻塞飞书事件回调。
-	if !b.acquireTurn() {
+	if !b.acquireTurn(msg) {
 		if b.base.Err() != nil {
 			return
 		}
@@ -222,12 +222,13 @@ func (b *Bot) queueWait() time.Duration {
 }
 
 // acquireTurn 取得处理权；已被占用时最多等待 queueWait。
-func (b *Bot) acquireTurn() bool {
+func (b *Bot) acquireTurn(msg Message) bool {
 	select {
 	case b.sem <- struct{}{}:
 		return true
 	default:
 	}
+	b.log.Info("上一条还在处理，排队等待", "message_id", msg.MessageID)
 	timer := time.NewTimer(b.queueWait())
 	defer timer.Stop()
 	select {

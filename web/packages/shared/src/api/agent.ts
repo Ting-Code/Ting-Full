@@ -15,6 +15,22 @@ export type AgentHistoryResult = {
   needsConfirm: boolean;
 };
 
+export type AgentScheduleItem = {
+  id: string;
+  title: string;
+  instruction: string;
+  kind: 'once' | 'daily' | 'weekly' | string;
+  /** 执行时间说明，例如「每天 08:00」「一次性 2026-12-24 17:31」 */
+  when: string;
+  /** 下次执行时间，YYYY-MM-DD HH:mm，Asia/Singapore */
+  nextRun: string;
+};
+
+export type AgentSchedulesResult = {
+  schedules: AgentScheduleItem[];
+  timezone: string;
+};
+
 export const agentApi = {
   chat: (text: string, images?: string[]) =>
     http.post<AgentChatResult>(
@@ -23,4 +39,5 @@ export const agentApi = {
       { timeout: 180_000 },
     ),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),
+  schedules: () => http.get<AgentSchedulesResult>('/agent/schedules'),
 };

@@ -218,3 +218,74 @@ func clawStatusErr(code int) error {
 		return httpx.Biz(fmt.Sprintf("个人助理返回异常（%d）", code))
 	}
 }
+
+type scheduleItem struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Instruction string `json:"instruction"`
+	Kind        string `json:"kind"`
+	When        string `json:"when"`
+	NextRun     string `json:"nextRun"`
+}
+
+type schedulesResp struct {
+	Schedules []scheduleItem `json:"schedules"`
+	Timezone  string         `json:"timezone"`
+}
+
+type clawScheduleItem struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Instruction string `json:"instruction"`
+	Kind        string `json:"kind"`
+	When        string `json:"when"`
+	NextRun     string `json:"next_run"`
+}
+
+type clawSchedulesResp struct {
+	Schedules []clawScheduleItem `json:"schedules"`
+	Timezone  string             `json:"timezone"`
+}
+
+// Schedules 只读返回当前登录用户在网页对话里创建的定时任务。
+// 会话固定为 web:<当前用户ID>，忽略请求里可能带的任何会话参数；claw 的令牌只在服务器之间使用。
+func (s *Service) Schedules(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if s == nil || s.base == "" {
+		return nil, httpx.Biz("个人助理未配置")
+	}
+	q := url.Values{}
+	q.Set("session_id", webSession(r))
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, s.base+"/v1/schedules?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if s.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, httpx.Biz("个人助理暂时连不上，请稍后再试")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, httpx.Biz("个人助理响应读取失败")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, clawStatusErr(resp.StatusCode)
+	}
+	var out clawSchedulesResp
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, httpx.Biz("个人助理响应格式异常")
+	}
+	items := make([]scheduleItem, 0, len(out.Schedules))
+	for _, it := range out.Schedules {
+		items = append(items, scheduleItem(it))
+	}
+	tz := out.Timezone
+	if tz == "" {
+		tz = "Asia/Singapore"
+	}
+	return schedulesResp{Schedules: items, Timezone: tz}, nil
+}

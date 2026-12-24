@@ -1,6 +1,6 @@
-import { PictureOutlined, SendOutlined } from '@ant-design/icons';
-import { agentApi, type AgentChatResult } from '@app/shared';
-import { App, Button, Input } from 'antd';
+import { ClockCircleOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { agentApi, type AgentChatResult, type AgentScheduleItem } from '@app/shared';
+import { App, Button, Drawer, Empty, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { MarkdownView } from './MarkdownView';
 import './chat.css';
@@ -45,6 +45,23 @@ export default function AgentChatPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [schedules, setSchedules] = useState<AgentScheduleItem[]>([]);
+  const [scheduleLoading, setScheduleLoading] = useState(false);
+  const [scheduleError, setScheduleError] = useState('');
+
+  const loadSchedules = async () => {
+    setScheduleLoading(true);
+    setScheduleError('');
+    try {
+      const res = await agentApi.schedules();
+      setSchedules(res.schedules ?? []);
+    } catch (error) {
+      setScheduleError(error instanceof Error ? error.message : '读取定时任务失败');
+    } finally {
+      setScheduleLoading(false);
+    }
+  };
 
 
   useEffect(() => {
@@ -136,6 +153,10 @@ export default function AgentChatPage() {
         },
       ]);
       setPendingConfirm(!!res.needsConfirm);
+      void agentApi
+        .schedules()
+        .then((r) => setSchedules(r.schedules ?? []))
+        .catch(() => undefined);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '发送失败';
       message.error(msg);
@@ -156,7 +177,56 @@ export default function AgentChatPage() {
           <strong>Agent对话</strong>
           <span>Ting云bot</span>
         </div>
+        <Button
+          icon={<ClockCircleOutlined />}
+          onClick={() => {
+            setScheduleOpen(true);
+            void loadSchedules();
+          }}
+        >
+          定时任务
+        </Button>
       </div>
+
+      <Drawer
+        title="定时任务"
+        placement="right"
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        extra={
+          <Button
+            type="text"
+            icon={<ReloadOutlined />}
+            loading={scheduleLoading}
+            onClick={() => void loadSchedules()}
+            aria-label="刷新定时任务"
+          />
+        }
+      >
+        <div className="agent-chat-muted" style={{ marginBottom: 12 }}>
+          这里列出你在网页对话里创建的定时任务。时间均为 Asia/Singapore。要新建或取消，直接在对话里告诉助理。
+        </div>
+        {scheduleError ? (
+          <div className="agent-chat-muted">{scheduleError}</div>
+        ) : !scheduleLoading && schedules.length === 0 ? (
+          <Empty description="还没有定时任务" />
+        ) : (
+          <ul className="agent-schedule-list">
+            {schedules.map((job) => (
+              <li key={job.id} className="agent-schedule-item">
+                <div className="agent-schedule-title">{job.title || job.instruction}</div>
+                {job.title && job.instruction && job.instruction !== job.title && (
+                  <div className="agent-schedule-instruction">{job.instruction}</div>
+                )}
+                <div className="agent-schedule-meta">
+                  <span>{job.when}</span>
+                  <span>下次执行：{job.nextRun}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Drawer>
 
       <div className="agent-chat-list">
         <div className="agent-chat-inner">

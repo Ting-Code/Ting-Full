@@ -211,6 +211,7 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 	// —— agent（转发到独立 claw 进程）——
 	perm("POST /api/agent/chat", []string{"agent:chat:use"}, agents.Chat)
 	perm("GET /api/agent/chat", []string{"agent:chat:use"}, agents.History)
+	perm("GET /api/agent/schedules", []string{"agent:chat:use"}, agents.Schedules)
 
 	if spa := web.NewSPA(a.Cfg.StaticDir); spa != nil && web.Exists(a.Cfg.StaticDir) {
 		slog.Info("托管前端静态资源", "dir", a.Cfg.StaticDir)

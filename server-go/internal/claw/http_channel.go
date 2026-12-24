@@ -95,6 +95,9 @@ func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *
 	sm.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
 		handleHTTPHistory(w, r, cfg, bot)
 	})
+	sm.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
+		handleHTTPSchedules(w, r, cfg, bot)
+	})
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -322,4 +325,57 @@ func randomHex(n int) string {
 		return fmt.Sprintf("%d", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(b)
+}
+
+type httpScheduleItem struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Instruction string `json:"instruction"`
+	Kind        string `json:"kind"`
+	When        string `json:"when"`
+	NextRun     string `json:"next_run"`
+}
+
+type httpSchedulesResponse struct {
+	Schedules []httpScheduleItem `json:"schedules"`
+	Timezone  string             `json:"timezone"`
+}
+
+// handleHTTPSchedules 只读返回某个网页会话创建的定时任务（来自 schedules.json 的内存副本）。
+// 只接受 web:<用户ID> 会话，并且只返回在该会话里创建的任务。不触发模型，也不改动任务。
+func handleHTTPSchedules(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
+	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if !webSessionID(sessionID) {
+		http.Error(w, "bad session", http.StatusBadRequest)
+		return
+	}
+	userID := cfg.OwnerOpenID
+	if userID == "" {
+		userID = "web:local"
+	}
+	out := httpSchedulesResponse{Schedules: []httpScheduleItem{}, Timezone: "Asia/Singapore"}
+	if bot.sched != nil {
+		for _, j := range bot.sched.listFor(userID) {
+			if j.SessionID != sessionID || j.ChatType != webChatType {
+				continue
+			}
+			title := strings.TrimSpace(j.Title)
+			if title == "" {
+				title = truncateRunes(strings.TrimSpace(j.Instruction), 40)
+			}
+			out.Schedules = append(out.Schedules, httpScheduleItem{
+				ID:          j.ID,
+				Title:       title,
+				Instruction: j.Instruction,
+				Kind:        j.Kind,
+				When:        j.whenText(),
+				NextRun:     j.NextRun.In(scheduleLoc).Format("2006-01-02 15:04"),
+			})
+		}
+	}
+	writeHTTPJSON(w, http.StatusOK, out)
 }

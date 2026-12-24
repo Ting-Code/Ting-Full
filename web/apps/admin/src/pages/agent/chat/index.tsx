@@ -1,6 +1,6 @@
-import { CommentOutlined, PictureOutlined, SendOutlined } from '@ant-design/icons';
+import { PictureOutlined, SendOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult } from '@app/shared';
-import { App, Button, Card, Input, Space, Typography } from 'antd';
+import { App, Button, Input, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { MarkdownView } from './MarkdownView';
 
@@ -121,148 +121,199 @@ export default function AgentChatPage() {
   }
 
   return (
-    <Card
-      title={
-        <Space>
-          <CommentOutlined />
-          <span>Agent对话</span>
-        </Space>
-      }
-      extra={<Typography.Text type="secondary">对接个人云助理 Ting云bot</Typography.Text>}
-      styles={{ body: { display: 'flex', flexDirection: 'column', height: 'calc(100vh - 180px)', minHeight: 420 } }}
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: 'calc(100vh - 132px)',
+        minHeight: 460,
+        background: '#fff',
+      }}
     >
-      <div style={{ flex: 1, overflow: 'auto', paddingRight: 8, marginBottom: 16 }}>
-        {loadingHistory && <Typography.Text type="secondary">正在读取历史对话…</Typography.Text>}
-        {!loadingHistory && items.length === 0 && (
-          <Typography.Paragraph type="secondary">
-            在这里和个人助理对话。写操作仍会先请你确认；确认后才会执行。
-          </Typography.Paragraph>
-        )}
-        {items.map((item) => (
-          <div
-            key={item.id}
-            style={{
-              display: 'flex',
-              justifyContent: item.role === 'user' ? 'flex-end' : 'flex-start',
-              marginBottom: 12,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: '78%',
-                whiteSpace: item.role === 'user' ? 'pre-wrap' : 'normal',
-                wordBreak: 'break-word',
-                padding: '10px 14px',
-                borderRadius: 10,
-                background: item.role === 'user' ? '#1677ff' : '#f5f5f5',
-                color: item.role === 'user' ? '#fff' : 'rgba(0,0,0,0.88)',
-              }}
-            >
-              {item.image && (
-                <img
-                  src={item.image}
-                  alt="发送的图片"
-                  style={{ display: 'block', maxWidth: '100%', maxHeight: 240, marginBottom: item.text && item.text !== '[图片]' ? 8 : 0, borderRadius: 6 }}
-                />
-              )}
-              {item.role === 'assistant' ? <MarkdownView text={item.text} /> : item.text !== '[图片]' || !item.image ? item.text : null}
-            </div>
-          </div>
-        ))}
-        {sending && (
-          <Typography.Text type="secondary">助理处理中…</Typography.Text>
-        )}
-        <div ref={bottomRef} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          padding: '4px 8px 12px',
+          borderBottom: '1px solid #f0f0f0',
+        }}
+      >
+        <span style={{ fontSize: 16, fontWeight: 600, color: '#1a1a1a' }}>Agent对话</span>
+        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+          Ting云bot
+        </Typography.Text>
       </div>
 
-      {pendingConfirm && (
-        <Space style={{ marginBottom: 12 }}>
-          <Button type="primary" disabled={sending} onClick={() => send('确认', '')}>
-            确认执行
-          </Button>
-          <Button danger disabled={sending} onClick={() => send('取消', '')}>
-            取消
-          </Button>
-          <Typography.Text type="secondary">也可以直接在下方输入「确认」或「取消」</Typography.Text>
-        </Space>
-      )}
+      <div style={{ flex: 1, overflow: 'auto', padding: '20px 12px 8px' }}>
+        <div style={{ maxWidth: 760, margin: '0 auto' }}>
+          {loadingHistory && <Typography.Text type="secondary">正在读取历史对话…</Typography.Text>}
+          {!loadingHistory && items.length === 0 && (
+            <div style={{ padding: '48px 8px', textAlign: 'center', color: 'rgba(0,0,0,0.45)' }}>
+              有什么可以帮你的？
+              <div style={{ marginTop: 8, fontSize: 13 }}>写操作会先请你确认，确认后才会执行。</div>
+            </div>
+          )}
+          {items.map((item) => {
+            const mine = item.role === 'user';
+            return (
+              <div
+                key={item.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: mine ? 'flex-end' : 'flex-start',
+                  marginBottom: mine ? 18 : 22,
+                }}
+              >
+                <div
+                  style={{
+                    maxWidth: mine ? '72%' : '100%',
+                    whiteSpace: mine ? 'pre-wrap' : 'normal',
+                    wordBreak: 'break-word',
+                    padding: mine ? '10px 16px' : '2px 2px',
+                    borderRadius: mine ? 22 : 0,
+                    background: mine ? '#f4f4f4' : 'transparent',
+                    color: '#1a1a1a',
+                    fontSize: 15,
+                    lineHeight: 1.7,
+                  }}
+                >
+                  {item.image && (
+                    <img
+                      src={item.image}
+                      alt="发送的图片"
+                      style={{
+                        display: 'block',
+                        maxWidth: '100%',
+                        maxHeight: 240,
+                        marginBottom: item.text && item.text !== '[图片]' ? 8 : 0,
+                        borderRadius: 12,
+                      }}
+                    />
+                  )}
+                  {item.role === 'assistant' ? (
+                    <MarkdownView text={item.text} />
+                  ) : item.text !== '[图片]' || !item.image ? (
+                    item.text
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+          {sending && (
+            <Typography.Text type="secondary" style={{ fontSize: 14 }}>
+              正在回复…
+            </Typography.Text>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      </div>
 
-      {image && (
-        <Space style={{ marginBottom: 8 }}>
-          <img src={image} alt="待发送图片" style={{ maxHeight: 72, maxWidth: 120, borderRadius: 6 }} />
-          <Button size="small" onClick={() => setImage('')}>
-            移除图片
-          </Button>
-        </Space>
-      )}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/jpeg,image/png,image/gif,image/webp"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
-          if (!file) {
-            return;
-          }
-          void readImage(file)
-            .then(setImage)
-            .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
-        }}
-      />
-      <Space.Compact style={{ width: '100%' }}>
-        <Button
-          icon={<PictureOutlined />}
-          disabled={sending || loadingHistory}
-          onClick={() => fileRef.current?.click()}
-          style={{ height: 'auto' }}
-        >
-          图片
-        </Button>
-        <Input.TextArea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="输入消息，Enter 发送，Shift+Enter 换行。也可以直接粘贴图片"
-          onPaste={(e) => {
-            const items = e.clipboardData?.items;
-            if (!items) {
-              return;
-            }
-            for (const item of items) {
-              if (item.kind === 'file' && item.type.startsWith('image/')) {
-                const file = item.getAsFile();
-                if (!file) {
-                  continue;
-                }
-                e.preventDefault();
-                void readImage(file)
-                  .then(setImage)
-                  .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+      <div style={{ padding: '8px 12px 12px' }}>
+        <div style={{ maxWidth: 760, margin: '0 auto' }}>
+          {pendingConfirm && (
+            <Space style={{ marginBottom: 10 }}>
+              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', '')}>
+                确认执行
+              </Button>
+              <Button shape="round" disabled={sending} onClick={() => send('取消', '')}>
+                取消
+              </Button>
+            </Space>
+          )}
+
+          {image && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              <img src={image} alt="待发送图片" style={{ maxHeight: 64, maxWidth: 120, borderRadius: 10 }} />
+              <Button type="text" size="small" onClick={() => setImage('')}>
+                移除
+              </Button>
+            </div>
+          )}
+
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) {
                 return;
               }
-            }
-          }}
-          autoSize={{ minRows: 2, maxRows: 6 }}
-          disabled={sending || loadingHistory}
-          onPressEnter={(e) => {
-            if (!e.shiftKey) {
-              e.preventDefault();
-              void send(text);
-            }
-          }}
-        />
-        <Button
-          type="primary"
-          icon={<SendOutlined />}
-          loading={sending}
-          disabled={loadingHistory}
-          onClick={() => void send(text)}
-          style={{ height: 'auto' }}
-        >
-          发送
-        </Button>
-      </Space.Compact>
-    </Card>
+              void readImage(file)
+                .then(setImage)
+                .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+            }}
+          />
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-end',
+              gap: 6,
+              border: '1px solid #e6e6e6',
+              borderRadius: 26,
+              padding: '6px 8px 6px 6px',
+              background: '#fff',
+              boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
+            }}
+          >
+            <Button
+              type="text"
+              shape="circle"
+              icon={<PictureOutlined />}
+              disabled={sending || loadingHistory}
+              onClick={() => fileRef.current?.click()}
+              aria-label="添加图片"
+            />
+            <Input.TextArea
+              variant="borderless"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="发消息，或粘贴图片"
+              onPaste={(e) => {
+                const items = e.clipboardData?.items;
+                if (!items) {
+                  return;
+                }
+                for (const item of items) {
+                  if (item.kind === 'file' && item.type.startsWith('image/')) {
+                    const file = item.getAsFile();
+                    if (!file) {
+                      continue;
+                    }
+                    e.preventDefault();
+                    void readImage(file)
+                      .then(setImage)
+                      .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+                    return;
+                  }
+                }
+              }}
+              autoSize={{ minRows: 1, maxRows: 8 }}
+              disabled={sending || loadingHistory}
+              style={{ flex: 1, padding: '6px 4px', fontSize: 15, resize: 'none' }}
+              onPressEnter={(e) => {
+                if (!e.shiftKey) {
+                  e.preventDefault();
+                  void send(text);
+                }
+              }}
+            />
+            <Button
+              type="primary"
+              shape="circle"
+              icon={<SendOutlined />}
+              loading={sending}
+              disabled={loadingHistory || (!text.trim() && !image)}
+              onClick={() => void send(text)}
+              aria-label="发送"
+            />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

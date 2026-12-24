@@ -41,8 +41,10 @@ type Bot struct {
 	docs   *docCache
 	dedup  *deduper
 	sem    chan struct{}
-	base   context.Context
-	wg     sync.WaitGroup
+	// queueWaitFor 仅供测试缩短排队等待；0 表示使用默认值。
+	queueWaitFor time.Duration
+	base         context.Context
+	wg           sync.WaitGroup
 }
 
 func New(base context.Context, cfg Config, log *slog.Logger, model completer, reply replier) *Bot {
@@ -303,7 +305,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	// 模型只在文字里请确认、却没提交写操作时，再给一次机会调用工具；仍没有待确认项则改掉死胡同文案。
 	final = b.ensurePendingBeforeProseConfirm(ctx, key, now, msgs, tools, withTools, final)
 	// G3.2：空答/漏调用/轮数用尽/工具全失败含糊，或成功却不对题时，最多再做一轮批评再答。
-	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
+	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools, userText)
 	// 可选两角色：查到资料后交给「整理」角色写最终回复；不适合时保留原回复。
 	if twoRoles {
 		final = b.organize(ctx, key, now, userText, msgs, final)

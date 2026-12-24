@@ -179,16 +179,18 @@ func TestHandlerReturnsBeforeModel(t *testing.T) {
 	if err := bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_6", "text", `{"text":"再来"}`)); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool {
-		return contains(reply.snapshot(), replyBusy)
-	})
+	// 第二条消息排队等待，不再马上回复「忙」；飞书回调本身仍然立即返回。
+	time.Sleep(100 * time.Millisecond)
+	if contains(reply.snapshot(), replyBusy) {
+		t.Fatalf("second message should queue: %#v", reply.snapshot())
+	}
 	close(block)
 	bot.Wait()
-	if model.callCount() != 1 {
+	if model.callCount() != 2 {
 		t.Fatalf("calls %d", model.callCount())
 	}
 	got := reply.snapshot()
-	if !contains(got, replyBusy) || !contains(got, "晚一点") {
+	if contains(got, replyBusy) || !contains(got, "晚一点") {
 		t.Fatalf("%#v", got)
 	}
 }

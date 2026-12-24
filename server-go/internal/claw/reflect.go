@@ -57,7 +57,7 @@ func reflectTrigger(final string) string {
 
 // reflectTriggerWithMsgs 在固定失败文案之外，若本轮工具全失败且最终回复过于含糊，也触发一次反思；
 // 若有成功的工具结果但回复明显像「跑通命令就算完成」，也触发一次核对。
-func reflectTriggerWithMsgs(final string, msgs []chatMessage) string {
+func reflectTriggerWithMsgs(final string, msgs []chatMessage, userText string) string {
 	if reason := reflectTrigger(final); reason != "" {
 		return reason
 	}
@@ -68,6 +68,10 @@ func reflectTriggerWithMsgs(final string, msgs []chatMessage) string {
 		return ""
 	}
 	if offTargetSuccessReply(final, msgs) {
+		return "off_target"
+	}
+	// 回复流畅、也用到了工具结果，但整轮都没碰到用户原话里的要点：做的可能是别的事。
+	if replyMissesUserRequest(userText, final, msgs) {
 		return "off_target"
 	}
 	return ""
@@ -350,8 +354,8 @@ func reflectUserPrompt(reason string) string {
 
 // reflect 在结果失败或成功却不对题时做最多一轮批评再答。
 // 返回：新的回复、结果类型、再答过程中执行工具产生的记录（用于写历史）。
-func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, tools []toolDef) (string, reflectOutcome, []string) {
-	reason := reflectTriggerWithMsgs(final, msgs)
+func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, tools []toolDef, userText string) (string, reflectOutcome, []string) {
+	reason := reflectTriggerWithMsgs(final, msgs, userText)
 	if reason == "" {
 		return final, reflectNone, nil
 	}
@@ -430,7 +434,7 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 		return final, reflectNone, notes
 	}
 	// 核对后仍明显不对题：保留原回复，避免用同样空的「完成了」替换。
-	if reason == "off_target" && offTargetSuccessReply(revised, msgs) {
+	if reason == "off_target" && (offTargetSuccessReply(revised, msgs) || replyMissesUserRequest(userText, revised, msgs)) {
 		b.log.Info("反思", "trigger", reason, "decision", "keep_original", "why", "revised_still_off_target")
 		return final, reflectNone, notes
 	}
@@ -450,4 +454,116 @@ func (b *Bot) recoverReflectLeaks(turn turnResult, withTools bool) turnResult {
 	}
 	turn.Content = stripToolMarkup(turn.Content)
 	return turn
+}
+
+// replyMissesUserRequest 判断「工具成功、回复流畅，但做的不是用户要的事」。
+// 只在用户原话里有足够的实义词（至少两个二字片段），且这些词在最终回复、工具参数和成功的工具结果里都没有出现时触发。
+// 回复用到了工具结果、而结果或参数里有用户要点时，视为在回答请求（可能只是换了说法），不触发。
+// 寒暄、确认文案、没有成功工具结果时不触发。
+func replyMissesUserRequest(userText, final string, msgs []chatMessage) bool {
+	userText = strings.TrimSpace(userText)
+	if userText == "" || isGreetingOrChitchat(userText) {
+		return false
+	}
+	t := strings.TrimSpace(final)
+	if t == "" || strings.HasPrefix(t, "需要你确认后才会执行：") {
+		return false
+	}
+	if !hasSuccessfulToolResult(msgs) {
+		return false
+	}
+	grams := requestGrams(userText)
+	if len(grams) < 2 {
+		return false
+	}
+	if gramOverlap(t, grams) >= 1 {
+		return false
+	}
+	evidence := successfulToolEvidence(msgs)
+	if gramOverlap(evidence, grams) >= 1 && replyEngagesToolResults(t, msgs) {
+		return false
+	}
+	return true
+}
+
+// successfulToolEvidence 汇总本轮工具参数与成功的工具结果，用来判断这一轮是否围绕用户的请求。
+func successfulToolEvidence(msgs []chatMessage) string {
+	var b strings.Builder
+	for _, m := range msgs {
+		for _, c := range m.ToolCalls {
+			b.WriteString(c.Function.Arguments)
+			b.WriteByte('\n')
+		}
+		if m.Role != "tool" || toolResultFailed(m.Content) || isAwaitingConfirmToolResult(m.Content) {
+			continue
+		}
+		b.WriteString(stripCLIHelpAppendix(m.Content))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
+
+func gramOverlap(text string, grams []string) int {
+	n := 0
+	for _, g := range grams {
+		if strings.Contains(text, g) {
+			n++
+		}
+	}
+	return n
+}
+
+// requestStopWords 是请求里常见、但不代表具体对象的词，提取要点前先去掉。
+var requestStopWords = []string{
+	"帮我", "帮忙", "请你", "请问", "麻烦", "我想", "我要", "给我", "看看", "看一下", "查一下", "一下",
+	"告诉我", "能不能", "可不可以", "可以", "什么", "怎么", "怎样", "如何", "哪些", "哪个", "多少",
+	"列出", "列表", "搜索", "查找", "查询", "查查", "打开", "总结", "内容", "最近", "所有", "全部",
+	"现在", "这个", "那个", "这些", "那些", "谢谢", "然后", "并且", "以及", "还有", "继续", "接着",
+	"知道", "了解", "显示", "我们", "你们", "它们", "的话", "一个", "是否", "有没有",
+}
+
+// requestGrams 提取用户请求里的实义片段：去掉常见虚词后，汉字取相邻两字，英文和数字取长度至少 3 的词。
+func requestGrams(user string) []string {
+	s := user
+	for _, w := range requestStopWords {
+		s = strings.ReplaceAll(s, w, " ")
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(g string) {
+		if !seen[g] {
+			seen[g] = true
+			out = append(out, g)
+		}
+	}
+	var han []rune
+	var word []rune
+	flushHan := func() {
+		for i := 0; i+1 < len(han); i++ {
+			add(string(han[i : i+2]))
+		}
+		han = han[:0]
+	}
+	flushWord := func() {
+		if len(word) >= 3 {
+			add(strings.ToLower(string(word)))
+		}
+		word = word[:0]
+	}
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Han, r):
+			flushWord()
+			han = append(han, r)
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			flushHan()
+			word = append(word, r)
+		default:
+			flushHan()
+			flushWord()
+		}
+	}
+	flushHan()
+	flushWord()
+	return out
 }

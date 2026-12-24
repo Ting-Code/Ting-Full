@@ -60,13 +60,13 @@ func TestOffTargetTriggerHelpers(t *testing.T) {
 		{Role: "assistant", ToolCalls: []toolCall{{ID: "c1", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"drive\",\"+search\"]}"}}}},
 		{Role: "tool", ToolCallID: "c1", Content: "{\"items\":[{\"title\":\"项目信息\"}]}"},
 	}
-	if got := reflectTriggerWithMsgs("完成了", msgs); got != "off_target" {
+	if got := reflectTriggerWithMsgs("完成了", msgs, ""); got != "off_target" {
 		t.Fatalf("vague done => off_target, got %q", got)
 	}
-	if got := reflectTriggerWithMsgs("根据结果，项目信息页面里写了三项目标。", msgs); got != "" {
+	if got := reflectTriggerWithMsgs("根据结果，项目信息页面里写了三项目标。", msgs, ""); got != "" {
 		t.Fatalf("engaging reply should not trigger, got %q", got)
 	}
-	if got := reflectTriggerWithMsgs("需要你确认后才会执行：x", msgs); got != "" {
+	if got := reflectTriggerWithMsgs("需要你确认后才会执行：x", msgs, ""); got != "" {
 		t.Fatalf("confirm ask should not trigger, got %q", got)
 	}
 }

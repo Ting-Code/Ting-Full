@@ -35,13 +35,17 @@ func (b *Bot) Accept(msg Message) {
 		return
 	}
 
-	select {
-	case b.sem <- struct{}{}:
-		defer func() { <-b.sem }()
-	default:
+	// 同一时间只处理一条消息；后来的消息排队等待，而不是马上回复「忙」。
+	// 等待有上限，超时仍回复原来的忙提示。等待发生在渠道各自的 goroutine / HTTP 请求里，不阻塞飞书事件回调。
+	if !b.acquireTurn() {
+		if b.base.Err() != nil {
+			return
+		}
+		b.log.Info("回合结束", "message_id", msg.MessageID, "outcome", "busy", "elapsed_ms", 0)
 		b.send(msg, replyBusy)
 		return
 	}
+	defer func() { <-b.sem }()
 
 	ctx, cancel := context.WithTimeout(b.base, b.cfg.ModelTimeout)
 	defer cancel()
@@ -199,5 +203,39 @@ func (b *Bot) send(msg Message, text string) {
 	to := outbound{MessageID: msg.MessageID, ChatID: msg.SessionID, ChatType: msg.ChatType, Text: text}
 	if err := b.reply.ReplyText(ctx, to); err != nil {
 		b.log.Error("渠道回复失败", "message_id", msg.MessageID, "err", b.cfg.Redact(err.Error()))
+	}
+}
+
+// queueWaitMax 是后来的消息最多等待上一条处理完的时间。
+// 网页接口的等待上限是 ModelTimeout+30s，排队最多等 25s，留出后面这一轮自己的处理时间。
+const queueWaitMax = 25 * time.Second
+
+func (b *Bot) queueWait() time.Duration {
+	if b.queueWaitFor > 0 {
+		return b.queueWaitFor
+	}
+	w := queueWaitMax
+	if t := b.cfg.ModelTimeout; t > 0 && t < w {
+		w = t
+	}
+	return w
+}
+
+// acquireTurn 取得处理权；已被占用时最多等待 queueWait。
+func (b *Bot) acquireTurn() bool {
+	select {
+	case b.sem <- struct{}{}:
+		return true
+	default:
+	}
+	timer := time.NewTimer(b.queueWait())
+	defer timer.Stop()
+	select {
+	case b.sem <- struct{}{}:
+		return true
+	case <-timer.C:
+		return false
+	case <-b.base.Done():
+		return false
 	}
 }

@@ -36,12 +36,12 @@ func TestParseBingResults(t *testing.T) {
 }
 
 func localWebPlugin(name, base string) *webPlugin {
-	p := &webPlugin{name: name, searchURL: base + "/search", geoURL: base + "/geo", weatherURL: base + "/forecast", allowLocal: true}
+	p := &webPlugin{name: name, searchURL: base + "/search", allowLocal: true}
 	p.client = p.newClient()
 	return p
 }
 
-func TestWebSearchAndFetchAndWeather(t *testing.T) {
+func TestWebSearchAndFetch(t *testing.T) {
 	long := strings.Repeat("很长的正文。", 3000)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -60,14 +60,6 @@ func TestWebSearchAndFetchAndWeather(t *testing.T) {
 		case "/bin":
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write([]byte{0x89, 0x50})
-		case "/geo":
-			_, _ = w.Write([]byte(`{"results":[{"name":"上海","latitude":31.22222,"longitude":121.45806,"country":"中国","admin1":"上海市"}]}`))
-		case "/forecast":
-			if r.URL.Path == "/geo" {
-				_, _ = w.Write([]byte(`{"results":[{"name":"上海","latitude":31.22,"longitude":121.46,"country":"中国"}]}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"timezone":"Asia/Shanghai","current":{"time":"2026-12-24T15:45","temperature_2m":8.6,"apparent_temperature":7.5,"relative_humidity_2m":97,"weather_code":51,"wind_speed_10m":4.6,"precipitation":0.05},"daily":{"time":["2026-12-24","2026-12-25"],"weather_code":[55,53],"temperature_2m_max":[9.0,8.7],"temperature_2m_min":[6.3,2.1],"precipitation_probability_max":[100,86]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -102,12 +94,6 @@ func TestWebSearchAndFetchAndWeather(t *testing.T) {
 		t.Fatalf("binary %#v", res)
 	}
 
-	res = localWebPlugin(toolNameGetWeather, srv.URL).Handle(ctx, `{"location":"上海今天天气"}`)
-	for _, want := range []string{"上海", "毛毛雨", "8.6°C", "今天（2026-12-24）", "明天（2026-12-25）", "降水概率 100%"} {
-		if !strings.Contains(res.Content, want) {
-			t.Fatalf("weather missing %q: %s", want, res.Content)
-		}
-	}
 }
 
 func TestFetchURLBlocksPrivateTargets(t *testing.T) {
@@ -145,7 +131,7 @@ func TestFetchURLBlocksPrivateTargets(t *testing.T) {
 
 func TestWebToolsRegisteredAndReadOnly(t *testing.T) {
 	bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", SystemPrompt: "test"}, discardLog(), &scriptedModel{}, &recordingReply{}, nil)
-	for _, name := range []string{toolNameWebSearch, toolNameFetchURL, toolNameGetWeather} {
+	for _, name := range []string{toolNameWebSearch, toolNameFetchURL} {
 		p := bot.lookupTool(name)
 		if p == nil {
 			t.Fatalf("tool %s not registered", name)
@@ -157,8 +143,11 @@ func TestWebToolsRegisteredAndReadOnly(t *testing.T) {
 	if !bot.toolsEnabled() {
 		t.Fatal("web tools should enable tools even without lark cli")
 	}
-	if !strings.Contains(defaultSystemPrompt, "get_weather") {
-		t.Fatal("system prompt should mention web lookup")
+	if bot.lookupTool("get_weather") != nil || knownToolName("get_weather") {
+		t.Fatal("get_weather should not exist; weather goes through web_search/fetch_url")
+	}
+	if strings.Contains(defaultSystemPrompt, "get_weather") || !strings.Contains(defaultSystemPrompt, "不能上网或没有联网工具") || !strings.Contains(defaultSystemPrompt, "web_search") {
+		t.Fatal("system prompt should guide to generic web lookup and keep the online note")
 	}
 	if !knownToolName(toolNameWebSearch) {
 		t.Fatal("web_search should be a known tool name")
@@ -167,27 +156,20 @@ func TestWebToolsRegisteredAndReadOnly(t *testing.T) {
 
 func TestWebLookupThroughModelLoop(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/geo" {
-			_, _ = w.Write([]byte(`{"results":[{"name":"上海","latitude":31.22,"longitude":121.46,"country":"中国"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"timezone":"Asia/Shanghai","current":{"time":"2026-12-24T15:45","temperature_2m":8.6,"apparent_temperature":7.5,"relative_humidity_2m":97,"weather_code":51,"wind_speed_10m":4.6},"daily":{"time":["2026-12-24"],"weather_code":[55],"temperature_2m_max":[9.0],"temperature_2m_min":[6.3],"precipitation_probability_max":[100]}}`))
-		_ = r
+		_, _ = w.Write([]byte(sampleBing))
 	}))
 	defer srv.Close()
 	model := &scriptedModel{turns: []turnResult{
-		{ToolCalls: []toolCall{{ID: "w1", Type: "function", Function: toolCallFn{Name: toolNameGetWeather, Arguments: `{"location":"上海"}`}}}},
-		{Content: "上海现在 8.6°C，有毛毛雨。"},
+		{ToolCalls: []toolCall{{ID: "w1", Type: "function", Function: toolCallFn{Name: toolNameWebSearch, Arguments: `{"query":"上海今天天气"}`}}}},
+		{Content: "上海今天有雨。"},
 	}}
 	reply := &recordingReply{}
 	bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", SystemPrompt: "test", ModelTimeout: 5e9, ToolMaxRounds: 4}, discardLog(), model, reply, nil)
-	wp := localWebPlugin(toolNameGetWeather, srv.URL)
-	wp.geoURL = srv.URL + "/geo"
-	bot.RegisterTool(wp)
+	bot.RegisterTool(localWebPlugin(toolNameWebSearch, srv.URL))
 	bot.Accept(Message{UserID: "ou_owner", SessionID: "web:t", MessageID: "web_weather_1", ChatType: "web", Text: "上海今天天气怎么样", Kind: KindOK})
 	bot.Wait()
 	got := reply.snapshot()
-	if len(got) != 1 || !strings.Contains(got[0], "8.6") || strings.Contains(got[0], "确认") {
+	if len(got) != 1 || !strings.Contains(got[0], "有雨") || strings.Contains(got[0], "确认") {
 		t.Fatalf("reply %#v", got)
 	}
 }

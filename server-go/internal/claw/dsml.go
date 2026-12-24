@@ -236,7 +236,7 @@ func jsonToolCalls(inner string, n int) []toolCall {
 
 func knownToolName(name string) bool {
 	return name == toolNameRunLarkCLI || name == toolNameMemory ||
-		name == toolNameWebSearch || name == toolNameFetchURL || name == toolNameGetWeather
+		name == toolNameWebSearch || name == toolNameFetchURL
 }
 
 // bareJSONToolCalls 识别整段回复就是工具调用 JSON 的情况；只接受已注册的工具名，避免把普通 JSON 回答当成调用。

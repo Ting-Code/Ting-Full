@@ -31,7 +31,7 @@ func (p *schedulePlugin) Definition() toolDef {
     "repeat": {"type": "string", "enum": ["once", "daily", "weekly"], "description": "once 一次性（默认），daily 每天，weekly 每周指定几天"},
     "at": {"type": "string", "description": "一次性任务的时间：「+2m」「+1h」表示多久之后；「HH:MM」表示今天或明天的这个时刻；或「YYYY-MM-DD HH:MM」。均按 Asia/Singapore"},
     "time": {"type": "string", "description": "daily / weekly 的时刻，HH:MM，按 Asia/Singapore，例如 08:00"},
-    "weekdays": {"type": "array", "items": {"type": "string"}, "description": "weekly 的星期，例如 ["1","3"] 或 ["周一","周三"]，1=周一，7=周日"},
+    "weekdays": {"type": "array", "items": {"type": "string"}, "description": "weekly 的星期，例如 1,3 或 周一,周三，1=周一，7=周日"},
     "id": {"type": "string", "description": "cancel 时的任务 ID（list 可查到）；填 all 取消当前会话创建的全部任务"}
   },
   "required": ["action"],

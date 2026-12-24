@@ -236,3 +236,15 @@ func TestScheduledFeishuDeliversToOriginalChat(t *testing.T) {
 		t.Fatal("每日任务执行后应保留")
 	}
 }
+
+func TestToolSchemasAreValidJSON(t *testing.T) {
+	bot := NewWithCLI(context.Background(), Config{DataDir: t.TempDir()}, quietLog(), &fakeModel{text: "ok"}, &fakeReply{}, nil)
+	for _, d := range bot.toolDefinitions() {
+		if !json.Valid(d.Function.Parameters) {
+			t.Errorf("工具 %s 的参数 schema 不是合法 JSON", d.Function.Name)
+		}
+	}
+	if _, err := json.Marshal(bot.toolDefinitions()); err != nil {
+		t.Fatalf("工具定义无法编码: %v", err)
+	}
+}

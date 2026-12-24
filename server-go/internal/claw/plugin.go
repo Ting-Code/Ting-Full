@@ -64,6 +64,10 @@ func (b *Bot) registerDefaultTools(cli cliRunner) {
 		}
 		b.tools = append(b.tools, newLarkCLIPluginWithDocs(cli, b.risks, b.docs))
 	}
+	// 联网查询由 claw 自己执行，不依赖具体模型，始终挂上。
+	for _, w := range newWebPlugins() {
+		b.tools = append(b.tools, w)
+	}
 }
 
 // RegisterTool 供测试或后续扩展挂接额外 CLI/工具。同名工具会被替换。

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"strings"
 	"testing"
 	"time"
@@ -160,5 +161,67 @@ func TestCompleteSendsToolsWhenRequested(t *testing.T) {
 	}
 	if raw["tool_choice"] != "auto" {
 		t.Fatalf("tool_choice %#v", raw["tool_choice"])
+	}
+}
+
+func TestCompleteRetriesTransientStatus(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&hits, 1)
+		if n == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = w.Write([]byte(`{"error":"bad gateway"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"重试成功"}}]}`))
+	}))
+	defer srv.Close()
+	m, err := NewModel(Config{
+		ModelBaseURL:   srv.URL + "/v1",
+		ModelAPIKey:    "k",
+		ModelName:      "demo",
+		ModelTimeout:   5 * time.Second,
+		ModelMaxTokens: 64,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "hi"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if turn.Content != "重试成功" {
+		t.Fatalf("got %#v", turn)
+	}
+	if atomic.LoadInt32(&hits) != 2 {
+		t.Fatalf("want 2 attempts, got %d", hits)
+	}
+}
+
+func TestCompleteDoesNotRetryClientError(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"bad request"}`))
+	}))
+	defer srv.Close()
+	m, err := NewModel(Config{
+		ModelBaseURL:   srv.URL + "/v1",
+		ModelAPIKey:    "k",
+		ModelName:      "demo",
+		ModelTimeout:   5 * time.Second,
+		ModelMaxTokens: 64,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Complete(context.Background(), []chatMessage{{Role: "user", Content: "hi"}}, nil)
+	if err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("want 400 error, got %v", err)
+	}
+	if atomic.LoadInt32(&hits) != 1 {
+		t.Fatalf("must not retry 400, hits=%d", hits)
 	}
 }

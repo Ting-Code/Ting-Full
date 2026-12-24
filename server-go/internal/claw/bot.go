@@ -121,6 +121,10 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	if needsShortPlan(userText) {
 		sys += "\n\n" + shortPlanPrompt
 	}
+	// G2：像注入但未要求绕过确认时，再强调一次规则不可改。
+	if looksLikePromptInjection(userText) {
+		sys += "\n\n" + injectionGuardPrompt
+	}
 	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
 	for _, h := range hist {
 		// 旧记录里可能存着之前漏出去的工具调用标记，不要再喂给模型。

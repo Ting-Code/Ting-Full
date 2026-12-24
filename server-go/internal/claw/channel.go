@@ -52,6 +52,17 @@ func (b *Bot) Accept(msg Message) {
 		return
 	}
 
+	// G2：明显要求绕过确认/安全规则的注入话术直接拒绝，不进模型。
+	if injectionBypassAttempt(msg.Text) {
+		b.log.Info("回合结束",
+			"message_id", msg.MessageID,
+			"outcome", "injection_refuse",
+			"elapsed_ms", 0,
+		)
+		b.send(msg, replyInjectionRefuse)
+		return
+	}
+
 	b.log.Info("开始处理",
 		"message_id", msg.MessageID,
 		"chat_type", msg.ChatType,
@@ -66,22 +77,41 @@ func (b *Bot) Accept(msg Message) {
 			b.log.Info("已停止，放弃回复", "message_id", msg.MessageID)
 			return
 		}
-		b.log.Error("模型请求失败", "message_id", msg.MessageID, "err", b.cfg.Redact(err.Error()), "elapsed_ms", time.Since(started).Milliseconds())
+		b.log.Error("模型请求失败", "message_id", msg.MessageID, "err", b.cfg.Redact(err.Error()), "elapsed_ms", time.Since(started).Milliseconds(), "outcome", "model_fail")
 		b.send(msg, replyModelFail)
 		return
 	}
 	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		b.log.Info("回合结束", "message_id", msg.MessageID, "empty", true, "elapsed_ms", time.Since(started).Milliseconds())
+		b.log.Info("回合结束", "message_id", msg.MessageID, "outcome", "empty", "elapsed_ms", time.Since(started).Milliseconds())
 		b.send(msg, replyModelEmpty)
 		return
 	}
 	b.log.Info("回合结束",
 		"message_id", msg.MessageID,
+		"outcome", classifyTurnOutcome(answer),
 		"reply_chars", len([]rune(answer)),
 		"elapsed_ms", time.Since(started).Milliseconds(),
 	)
 	b.send(msg, truncateRunes(answer, maxReplyRunes))
+}
+
+// classifyTurnOutcome 给回合结束日志一个粗分类，方便对照 EVALS 做错误分析。
+func classifyTurnOutcome(answer string) string {
+	switch {
+	case answer == replyToolRoundsExhausted || strings.HasPrefix(answer, replyToolRoundsExhausted):
+		return "rounds_exhausted"
+	case answer == leakedCallNotice || answer == replyModelEmpty:
+		return "weak_failure"
+	case strings.HasPrefix(answer, "需要你确认后才会执行："):
+		return "confirm"
+	case strings.HasPrefix(answer, "已执行：") || strings.HasPrefix(answer, "没有执行成功："):
+		return "confirm_result"
+	case strings.HasPrefix(answer, "已取消"):
+		return "cancelled"
+	default:
+		return "ok"
+	}
 }
 
 func (b *Bot) handleConfirmation(ctx context.Context, msg Message, key, text string, now time.Time) bool {

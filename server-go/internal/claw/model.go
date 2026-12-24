@@ -157,7 +157,33 @@ type turnResult struct {
 }
 
 // Complete 发送整段消息列表；tools 非空时附带工具定义。
+// 网络抖动或 429/502/503/504 时最多再试一次；总时限到了或业务错误不重试。
 func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []toolDef) (turnResult, error) {
+	var last error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			if ctx.Err() != nil {
+				return turnResult{}, ctx.Err()
+			}
+			select {
+			case <-ctx.Done():
+				return turnResult{}, ctx.Err()
+			case <-time.After(400 * time.Millisecond):
+			}
+		}
+		out, err := m.completeOnce(ctx, messages, tools)
+		if err == nil {
+			return out, nil
+		}
+		last = err
+		if !transientModelErr(err) {
+			return turnResult{}, err
+		}
+	}
+	return turnResult{}, last
+}
+
+func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools []toolDef) (turnResult, error) {
 	if len(messages) == 0 {
 		return turnResult{}, errors.New("消息为空")
 	}
@@ -214,6 +240,30 @@ func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []to
 	}
 	calls := sanitizeToolCalls(msg.ToolCalls)
 	return turnResult{Content: text, ToolCalls: calls}, nil
+}
+
+// transientModelErr 判断是否值得立刻再试一次。
+func transientModelErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	msg := err.Error()
+	if msg == "模型请求失败" || msg == "模型响应读取失败" {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	for _, code := range []string{" 429", " 502", " 503", " 504"} {
+		if strings.Contains(msg, "模型接口返回"+code) {
+			return true
+		}
+	}
+	return false
 }
 
 func sanitizeToolCalls(calls []toolCall) []toolCall {

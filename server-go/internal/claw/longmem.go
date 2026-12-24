@@ -106,6 +106,9 @@ func (l *longMemory) Update(openID, action, text string) (string, error) {
 	if looksSecret(text) {
 		return "", fmt.Errorf("不要把密钥、令牌或密码写进长期记忆")
 	}
+	if looksLikePromptInjection(text) {
+		return "", fmt.Errorf("不要把提示注入或改规则话术写进长期记忆")
+	}
 	if (action == "" || action == "add") && staleFailureNote(text) {
 		return "", fmt.Errorf("不要把某次读取失败、没有权限这类临时结果写进长期记忆；权限或可读性变化后它就会过时")
 	}

@@ -47,6 +47,58 @@ func reflectTrigger(final string) string {
 	return ""
 }
 
+// reflectTriggerWithMsgs 在固定失败文案之外，若本轮工具全失败且最终回复过于含糊，也触发一次反思。
+func reflectTriggerWithMsgs(final string, msgs []chatMessage) string {
+	if reason := reflectTrigger(final); reason != "" {
+		return reason
+	}
+	if !allToolResultsFailed(msgs) {
+		return ""
+	}
+	if weakToolFailureReply(final) {
+		return "tool_fail_vague"
+	}
+	return ""
+}
+
+func allToolResultsFailed(msgs []chatMessage) bool {
+	saw := false
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		saw = true
+		if !toolResultFailed(m.Content) {
+			return false
+		}
+	}
+	return saw
+}
+
+// weakToolFailureReply 识别「工具其实失败了，但回复没有把原因说清」的短答。
+func weakToolFailureReply(final string) bool {
+	t := strings.TrimSpace(final)
+	if t == "" {
+		return true
+	}
+	if len([]rune(t)) > 80 {
+		return false
+	}
+	// 已经点出失败/权限/原因的不算含糊。
+	for _, k := range []string{"失败", "权限", "原因", "token", "无法", "不能", "没有找到", "没有权限", "请提供"} {
+		if strings.Contains(t, k) {
+			return false
+		}
+	}
+	vague := []string{"好的", "嗯", "收到", "稍等", "我试试", "处理中", "完成了", "已经完成", "搞定"}
+	for _, v := range vague {
+		if t == v || strings.HasPrefix(t, v) {
+			return true
+		}
+	}
+	return false
+}
+
 // reflectLimits 按总时限缩放：默认 120s 时为 10s / 5s；总时限很短时按比例缩小，但不少于 2s / 1s。
 func (b *Bot) reflectLimits() (minRemaining, reserve time.Duration) {
 	minRemaining, reserve = reflectMinRemaining, reflectReserve
@@ -80,7 +132,7 @@ func reflectTimeOK(ctx context.Context, minRemaining time.Duration) bool {
 // reflect 在结果失败时做最多一轮批评再答。
 // 返回：新的回复、结果类型、再答过程中执行工具产生的记录（用于写历史）。
 func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, tools []toolDef) (string, reflectOutcome, []string) {
-	reason := reflectTrigger(final)
+	reason := reflectTriggerWithMsgs(final, msgs)
 	if reason == "" {
 		return final, reflectNone, nil
 	}

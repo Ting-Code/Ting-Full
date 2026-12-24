@@ -27,6 +27,7 @@ const (
 		"读操作可以直接执行；写入、发送、删除等写操作必须先调用工具（例如 run_lark_cli），程序会拦住并请用户确认；不要只在文字里写出命令或请用户回复「确认」，那样系统里不会有待确认操作。用户确认前不要说已经完成。" +
 		"auth、config、profile、update 和裸 api 不可用。个别命令只支持用户身份，机器人身份做不到时如实说明。" +
 		"没有收到工具返回结果前，不要声称执行了命令；工具失败时如实说明失败原因，不要贴原始 JSON，也不要让用户「再说一次」。" +
+		"接到具体请求时，先弄清用户真正要什么、怎样才算做完，再调用工具；工具跑通不等于请求完成，要对照原话核对结果。" +
 		injectionGuardPrompt +
 		"用户告诉你长期有效的信息（称呼、偏好、常用群或文档、固定口径）时，可以用 update_long_term_memory 记住。" +
 		"用中文简要回答；不确定时先用工具查，再根据结果回答。" +
@@ -77,6 +78,9 @@ type Config struct {
 	HTTPToken string
 
 	LogLevel slog.Level
+
+	// MultiAgent 打开后，复杂多步请求在同进程里拆成「查资料」「整理」两个角色。默认关闭。
+	MultiAgent bool
 }
 
 // Load 读取并校验环境变量。主人 open_id 可以留空，留空时所有消息都忽略。
@@ -213,6 +217,13 @@ func Load() (Config, error) {
 		if err := c.LogLevel.UnmarshalText([]byte(v)); err != nil {
 			fail("LOG_LEVEL %s", err.Error())
 		}
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("CLAW_MULTI_AGENT"))) {
+	case "", "off", "false", "0":
+	case "on", "true", "1":
+		c.MultiAgent = true
+	default:
+		fail("CLAW_MULTI_AGENT 只能是 on 或 off")
 	}
 	switch v := strings.TrimSpace(os.Getenv("CLAW_HTTP_ADDR")); {
 	case v == "", strings.EqualFold(v, "off"):
@@ -353,6 +364,7 @@ func (c Config) LogArgs() []any {
 		"tool_rounds", c.ToolMaxRounds,
 		"data_dir", c.DataDir,
 		"http_addr", c.HTTPAddr,
+		"multi_agent", c.MultiAgent,
 	}
 }
 

@@ -121,6 +121,15 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	if needsShortPlan(userText) {
 		sys += "\n\n" + shortPlanPrompt
 	}
+	// 真实请求先消化意图并在工具后核对；寒暄跳过，避免每条变慢。默认开启，无开关。
+	if needsIntentDigest(userText) {
+		sys += "\n\n" + intentDigestPrompt
+	}
+	// 可选两角色（默认关闭）：复杂多步请求时，本循环作为「查资料」角色。
+	twoRoles := b.useTwoRoles(userText)
+	if twoRoles {
+		sys += "\n\n" + gathererPrompt
+	}
 	// G2：像注入但未要求绕过确认时，再强调一次规则不可改。
 	if looksLikePromptInjection(userText) {
 		sys += "\n\n" + injectionGuardPrompt
@@ -281,17 +290,17 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	}
 	// 模型只在文字里请确认、却没提交写操作时，再给一次机会调用工具；仍没有待确认项则改掉死胡同文案。
 	final = b.ensurePendingBeforeProseConfirm(ctx, key, now, msgs, tools, withTools, final)
-	// G3.2：只在空答、工具调用失败提示、轮数用尽时，最多再做一轮批评再答。
+	// G3.2：空答/漏调用/轮数用尽/工具全失败含糊，或成功却不对题时，最多再做一轮批评再答。
 	final, _, notes := b.reflect(ctx, key, now, msgs, final, tools)
+	// 可选两角色：查到资料后交给「整理」角色写最终回复；不适合时保留原回复。
+	if twoRoles {
+		final = b.organize(ctx, key, now, userText, msgs, final)
+	}
 	if strings.TrimSpace(final) == "" {
 		final = replyModelEmpty
 	}
-	stored := truncateRunes(final, 1000)
-	if clean := sanitizeNotesForHistory(notes); len(clean) > 0 {
-		// 反思中真正执行过的工具结果写进历史，下一轮用户回复「确认」或追问时模型能看到。
-		// 不附 CLI --help 原文，避免网页历史把帮助文本直接展示给用户。
-		stored = truncateRunes(final+"\n（上一轮工具返回："+strings.Join(clean, "；")+"）", 1600)
-	}
+	// 短期历史只存用户话与最终回复；附上本轮实际做了什么的短事实，方便追问，不贴 JSON/帮助原文。
+	stored := historyAssistantContent(final, msgs, notes)
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
 	storedUser := userText
 	if len(images) > 0 {

@@ -4,9 +4,10 @@ import (
 	"context"
 	"strings"
 	"time"
+	"unicode"
 )
 
-// G3.2 反思：只在这一轮的结果失败时，最多再做一轮「批评→再答」。
+// G3.2 反思：结果失败，或工具成功但回复明显不对题时，最多再做一轮「批评→再答」。
 // 正常回复不反思。反思受 MODEL_TIMEOUT（整轮处理的 ctx）约束，时间不够或反思本身失败时保留原回复。
 // 批评内容只在程序内部使用，不会发给用户。
 
@@ -20,6 +21,13 @@ const (
 		"找出问题（例如：该调用工具却把工具调用写成了文本标记、回答为空、工具失败后没有换办法或没有如实说明）。" +
 		"然后给出改进后的最终回复：需要工具时用正式的工具调用；工具失败或做不到时如实说明原因。" +
 		"只给出给用户看的最终回复，不要输出批评过程，不要在正文里输出工具调用标记。写入、发送等操作仍要等用户确认。"
+
+	// resultCheckPrompt 专门覆盖「命令跑通了，但并没有满足用户请求」的情况。
+	resultCheckPrompt = "请对照用户的原话和上面的工具返回结果，检查最终回复是否真的满足了用户的请求。" +
+		"注意：工具命令执行成功，并不等于用户的请求已经完成。" +
+		"如果结果不对题或还不够，请换办法继续调用工具，或如实说明已经做到哪一步、还缺什么。" +
+		"如果已经满足，给出改进后的、直接回答用户的最终回复。" +
+		"只给出给用户看的最终回复，不要输出检查过程，不要在正文里输出工具调用标记。写入、发送等操作仍要等用户确认。"
 
 	maxReflectToolRunes = 600
 )
@@ -47,16 +55,20 @@ func reflectTrigger(final string) string {
 	return ""
 }
 
-// reflectTriggerWithMsgs 在固定失败文案之外，若本轮工具全失败且最终回复过于含糊，也触发一次反思。
+// reflectTriggerWithMsgs 在固定失败文案之外，若本轮工具全失败且最终回复过于含糊，也触发一次反思；
+// 若有成功的工具结果但回复明显像「跑通命令就算完成」，也触发一次核对。
 func reflectTriggerWithMsgs(final string, msgs []chatMessage) string {
 	if reason := reflectTrigger(final); reason != "" {
 		return reason
 	}
-	if !allToolResultsFailed(msgs) {
+	if allToolResultsFailed(msgs) {
+		if weakToolFailureReply(final) {
+			return "tool_fail_vague"
+		}
 		return ""
 	}
-	if weakToolFailureReply(final) {
-		return "tool_fail_vague"
+	if offTargetSuccessReply(final, msgs) {
+		return "off_target"
 	}
 	return ""
 }
@@ -73,6 +85,28 @@ func allToolResultsFailed(msgs []chatMessage) bool {
 		}
 	}
 	return saw
+}
+
+func hasSuccessfulToolResult(msgs []chatMessage) bool {
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		if toolResultFailed(m.Content) {
+			continue
+		}
+		// 待确认不算「已经办成」。
+		if isAwaitingConfirmToolResult(m.Content) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+func isAwaitingConfirmToolResult(content string) bool {
+	s := strings.TrimSpace(content)
+	return strings.HasPrefix(s, "需要用户确认") || strings.HasPrefix(s, "飞书 CLI 要求确认")
 }
 
 // weakToolFailureReply 识别「工具其实失败了，但回复没有把原因说清」的短答。
@@ -97,6 +131,184 @@ func weakToolFailureReply(final string) bool {
 		}
 	}
 	return false
+}
+
+// offTargetSuccessReply 识别「工具其实成功返回了内容，但回复像把跑通命令当成完成」的情况。
+// 确认文案、已含工具要点的实质回答不触发。
+func offTargetSuccessReply(final string, msgs []chatMessage) bool {
+	t := strings.TrimSpace(final)
+	if t == "" {
+		return true
+	}
+	if strings.HasPrefix(t, "需要你确认后才会执行：") {
+		return false
+	}
+	if !hasSuccessfulToolResult(msgs) {
+		return false
+	}
+	if isVagueDoneReply(t) {
+		return true
+	}
+	// 工具只查到了帮助/用法，回复却声称办完了。
+	if onlyHelpLikeToolSuccess(msgs) && claimsTaskDone(t) {
+		return true
+	}
+	// 有成功结果，但回复与结果几乎无交集，又声称办完了。
+	if claimsTaskDone(t) && !replyEngagesToolResults(t, msgs) {
+		return true
+	}
+	return false
+}
+
+func isVagueDoneReply(t string) bool {
+	t = strings.TrimSpace(t)
+	n := len([]rune(t))
+	if n == 0 {
+		return true
+	}
+	if n > 60 {
+		return false
+	}
+	markers := []string{
+		"完成了", "已经完成", "已完成", "搞定", "处理好了", "已处理", "处理完毕",
+		"已经处理好", "命令已执行", "已执行", "执行成功", "操作成功", "已经帮你处理好",
+		"我已经执行", "已经执行了", "跑通了",
+	}
+	for _, m := range markers {
+		if strings.Contains(t, m) {
+			return true
+		}
+	}
+	if n <= 10 {
+		for _, m := range []string{"好的", "好了", "OK", "ok", "嗯", "收到", "嗯嗯"} {
+			if t == m || strings.HasPrefix(t, m+"。") || strings.HasPrefix(t, m+"！") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func claimsTaskDone(t string) bool {
+	for _, m := range []string{
+		"完成", "搞定", "已处理", "处理好", "已执行", "执行成功", "操作成功",
+		"已经发", "已经写", "已经改", "已经删", "已经记", "已经查好", "查好了", "发给了",
+	} {
+		if strings.Contains(t, m) {
+			return true
+		}
+	}
+	return false
+}
+
+func onlyHelpLikeToolSuccess(msgs []chatMessage) bool {
+	sawOK := false
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		if toolResultFailed(m.Content) || isAwaitingConfirmToolResult(m.Content) {
+			continue
+		}
+		sawOK = true
+		c := stripCLIHelpAppendix(m.Content)
+		if !looksLikeCLIHelpOnly(c) {
+			return false
+		}
+	}
+	return sawOK
+}
+
+func looksLikeCLIHelpOnly(content string) bool {
+	s := strings.TrimSpace(content)
+	if s == "" {
+		return false
+	}
+	if strings.Contains(s, "Usage:") || strings.Contains(s, "用法：") || strings.Contains(s, "Risk:") {
+		return true
+	}
+	// 常见 CLI 帮助开头：命令名 + 短英文描述，且含 --help 风格选项列表。
+	if strings.Count(s, "--") >= 3 && (strings.Contains(s, "Flags:") || strings.Contains(s, "Options:") || strings.Contains(s, "选项")) {
+		return true
+	}
+	return false
+}
+
+// replyEngagesToolResults 粗判回复是否用到了工具结果里的可见要点（去掉 JSON 符号后的短词）。
+func replyEngagesToolResults(reply string, msgs []chatMessage) bool {
+	var blobs []string
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			continue
+		}
+		if toolResultFailed(m.Content) || isAwaitingConfirmToolResult(m.Content) {
+			continue
+		}
+		c := stripCLIHelpAppendix(m.Content)
+		if looksLikeCLIHelpOnly(c) {
+			continue
+		}
+		blobs = append(blobs, c)
+	}
+	if len(blobs) == 0 {
+		// 没有可对照的要点时，不因「无交集」触发。
+		return true
+	}
+	tokens := extractContentTokens(strings.Join(blobs, "\n"), 12)
+	if len(tokens) == 0 {
+		return true
+	}
+	for _, tok := range tokens {
+		if strings.Contains(reply, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func extractContentTokens(s string, limit int) []string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	// 去掉常见 JSON 外壳字符，按非字母数字汉字切开。
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.Is(unicode.Han, r), unicode.IsLetter(r), unicode.IsDigit(r):
+			b.WriteRune(r)
+		default:
+			b.WriteByte(' ')
+		}
+	}
+	skip := map[string]bool{
+		"items": true, "item": true, "data": true, "code": true, "msg": true, "message": true,
+		"token": true, "tokens": true, "title": true, "name": true, "type": true, "null": true,
+		"true": true, "false": true, "ok": true, "success": true, "result": true, "results": true,
+		"list": true, "page": true, "total": true, "count": true, "id": true, "url": true,
+		"spaces": true, "space": true, "records": true, "record": true, "fields": true, "field": true,
+		"命令执行成功": true, "没有输出": true,
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, part := range strings.Fields(b.String()) {
+		if len([]rune(part)) < 2 {
+			continue
+		}
+		key := strings.ToLower(part)
+		if skip[key] || skip[part] {
+			continue
+		}
+		if seen[part] {
+			continue
+		}
+		seen[part] = true
+		out = append(out, part)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out
 }
 
 // reflectLimits 按总时限缩放：默认 120s 时为 10s / 5s；总时限很短时按比例缩小，但不少于 2s / 1s。
@@ -129,7 +341,14 @@ func reflectTimeOK(ctx context.Context, minRemaining time.Duration) bool {
 	return true
 }
 
-// reflect 在结果失败时做最多一轮批评再答。
+func reflectUserPrompt(reason string) string {
+	if reason == "off_target" {
+		return resultCheckPrompt
+	}
+	return reflectCritiquePrompt
+}
+
+// reflect 在结果失败或成功却不对题时做最多一轮批评再答。
 // 返回：新的回复、结果类型、再答过程中执行工具产生的记录（用于写历史）。
 func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []chatMessage, final string, tools []toolDef) (string, reflectOutcome, []string) {
 	reason := reflectTriggerWithMsgs(final, msgs)
@@ -154,7 +373,7 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 	}
 	req := append(append([]chatMessage(nil), msgs...),
 		chatMessage{Role: "assistant", Content: bad},
-		chatMessage{Role: "user", Content: reflectCritiquePrompt},
+		chatMessage{Role: "user", Content: reflectUserPrompt(reason)},
 	)
 	turn, err := b.model.Complete(rctx, req, tools)
 	if err != nil {
@@ -208,6 +427,11 @@ func (b *Bot) reflect(ctx context.Context, key string, now time.Time, msgs []cha
 	}
 	if reflectTrigger(revised) != "" {
 		b.log.Info("反思", "trigger", reason, "decision", "keep_original", "why", "revised_still_failed")
+		return final, reflectNone, notes
+	}
+	// 核对后仍明显不对题：保留原回复，避免用同样空的「完成了」替换。
+	if reason == "off_target" && offTargetSuccessReply(revised, msgs) {
+		b.log.Info("反思", "trigger", reason, "decision", "keep_original", "why", "revised_still_off_target")
 		return final, reflectNone, notes
 	}
 	b.log.Info("反思", "trigger", reason, "decision", "improved", "reply_chars", len([]rune(revised)))

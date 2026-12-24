@@ -12,6 +12,7 @@ import { Suspense, useMemo } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useMe } from '../auth/useMe';
 import { useLayoutStore } from '../stores/layout';
+import ThemeSwitch from '../theme/ThemeSwitch';
 import { menuIcon } from './icons';
 
 type MenuItem = Required<MenuProps>['items'][number];
@@ -138,14 +139,17 @@ export default function BasicLayout() {
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
             onClick={toggle}
           />
-          <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <Avatar style={{ background: token.colorPrimary }}>
-                {me?.user.nickname.slice(0, 1)}
-              </Avatar>
-              <span>{me?.user.nickname}</span>
-            </div>
-          </Dropdown>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ThemeSwitch />
+            <Dropdown menu={{ items: userMenu }} placement="bottomRight" trigger={['click']}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <Avatar style={{ background: token.colorPrimary }}>
+                  {me?.user.nickname.slice(0, 1)}
+                </Avatar>
+                <span>{me?.user.nickname}</span>
+              </div>
+            </Dropdown>
+          </div>
         </Layout.Header>
         <Layout.Content style={{ margin: 16 }}>
           <Suspense fallback={<Spin style={{ display: 'block', marginTop: 80 }} />}>

@@ -1,79 +1,17 @@
-/* Agent 对话页样式。颜色都走变量，浅色和暗色只换变量值。 */
+/* Agent 对话页样式。颜色引用全局主题变量（src/theme/theme.css），不自己维护页面级主题。 */
 .agent-chat {
-  --ac-bg: #f5f5f5;
-  --ac-surface: #ebebed;
-  --ac-text: #1f1f1f;
-  --ac-muted: #6b6b70;
-  --ac-border: #e6e6e8;
-  --ac-border-strong: #d4d4d8;
-  --ac-user-bg: #e7e7ea;
-  --ac-user-text: #1a1a1a;
-  --ac-code-bg: #ececee;
-  --ac-code-border: #e4e4e7;
-  --ac-code-text: #24292f;
-  --ac-link: #0b5cad;
-  --ac-quote-border: #c9c9ce;
-  --ac-quote-text: #4a4a50;
-  --ac-table-border: #dcdce0;
-  --ac-table-head: #ebebed;
-  --ac-table-stripe: rgba(0, 0, 0, 0.025);
-  --ac-composer-bg: #ffffff;
-  --ac-composer-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
-  --ac-focus: #1677ff;
-  --ac-hover: rgba(0, 0, 0, 0.05);
-  --ac-scroll: rgba(0, 0, 0, 0.18);
-  --ac-image-border: rgba(0, 0, 0, 0.08);
-
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 132px);
-  min-height: 460px;
-  /* 不设自己的底色、边框和圆角，对话直接落在页面背景上 */
-  background: transparent;
-  color: var(--ac-text);
-  color-scheme: light;
-  transition: color 0.15s ease;
-}
-
-/* 只在 Agent 对话页（html 上有标记时）调整外层内容区：去掉四周留白，让对话区与页面底色连成一片 */
-html[data-agent-chat-theme] .ant-layout-content {
-  margin: 0 !important;
-}
-html[data-agent-chat-theme] .agent-chat {
+  /* 去掉内容区上下留白，对话区与页面底色连成一片 */
   height: calc(100vh - 64px);
   min-height: 420px;
-}
-html[data-agent-chat-theme='dark'] body,
-html[data-agent-chat-theme='dark'] .ant-layout {
-  background: #1b1b1d;
+  /* 不设自己的底色、边框和圆角，对话直接落在页面背景上 */
+  background: transparent;
+  color: var(--ant-color-text);
 }
 
-
-.agent-chat[data-theme='dark'] {
-  --ac-bg: #1b1b1d;
-  --ac-surface: #232326;
-  --ac-text: #ececee;
-  --ac-muted: #a3a3aa;
-  --ac-border: #313135;
-  --ac-border-strong: #434348;
-  --ac-user-bg: #303035;
-  --ac-user-text: #f1f1f3;
-  --ac-code-bg: #121214;
-  --ac-code-border: #2c2c30;
-  --ac-code-text: #e6e6ea;
-  --ac-link: #7fb2ff;
-  --ac-quote-border: #55555c;
-  --ac-quote-text: #bcbcc2;
-  --ac-table-border: #3a3a40;
-  --ac-table-head: #26262a;
-  --ac-table-stripe: #202023;
-  --ac-composer-bg: #252528;
-  --ac-composer-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
-  --ac-focus: #4c8dff;
-  --ac-hover: rgba(255, 255, 255, 0.08);
-  --ac-scroll: rgba(255, 255, 255, 0.22);
-  --ac-image-border: rgba(255, 255, 255, 0.12);
-  color-scheme: dark;
+.ant-layout-content:has(.agent-chat) {
+  margin: 0 !important;
 }
 
 /* 头部 */
@@ -87,7 +25,7 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   margin: 0 auto;
   box-sizing: border-box;
   padding: 12px 16px 10px;
-  border-bottom: 1px solid color-mix(in srgb, var(--ac-text) 7%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ant-color-text) 7%, transparent);
   background: transparent;
 }
 .agent-chat-title {
@@ -99,33 +37,11 @@ html[data-agent-chat-theme='dark'] .ant-layout {
 .agent-chat-title strong {
   font-size: 16px;
   font-weight: 600;
-  color: var(--ac-text);
+  color: var(--ant-color-text);
 }
 .agent-chat-title span {
   font-size: 13px;
-  color: var(--ac-muted);
-}
-.agent-chat-theme-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--ac-text) 12%, transparent);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ac-muted);
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.agent-chat-theme-btn:hover {
-  background: var(--ac-hover);
-  color: var(--ac-text);
-}
-.agent-chat-theme-btn:focus-visible {
-  outline: 2px solid var(--ac-focus);
-  outline-offset: 2px;
+  color: var(--ant-color-text-tertiary);
 }
 
 /* 消息区 */
@@ -133,7 +49,7 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   flex: 1;
   overflow: auto;
   padding: 22px 16px 8px;
-  scrollbar-color: var(--ac-scroll) transparent;
+  scrollbar-color: var(--ant-color-fill) transparent;
   scrollbar-width: thin;
 }
 .agent-chat-inner {
@@ -141,12 +57,12 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   margin: 0 auto;
 }
 .agent-chat-muted {
-  color: var(--ac-muted);
+  color: var(--ant-color-text-tertiary);
 }
 .agent-chat-empty {
   padding: 56px 8px;
   text-align: center;
-  color: var(--ac-muted);
+  color: var(--ant-color-text-tertiary);
   font-size: 18px;
 }
 .agent-chat-empty div {
@@ -169,15 +85,15 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   word-break: break-word;
   font-size: 15px;
   line-height: 1.7;
-  color: var(--ac-text);
+  color: var(--ant-color-text);
 }
 .agent-chat-row.is-user .agent-chat-bubble {
   max-width: 76%;
   white-space: pre-wrap;
   padding: 10px 16px;
   border-radius: 20px 20px 6px 20px;
-  background: var(--ac-user-bg);
-  color: var(--ac-user-text);
+  background: var(--app-chat-user-bg);
+  color: var(--app-chat-user-text);
 }
 .agent-chat-row.is-assistant .agent-chat-bubble {
   flex: 1;
@@ -194,14 +110,14 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   max-width: 100%;
   max-height: 240px;
   border-radius: 12px;
-  border: 1px solid var(--ac-image-border);
+  border: 1px solid var(--ant-color-fill-secondary);
 }
 .agent-chat-typing {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 8px 0;
-  color: var(--ac-muted);
+  color: var(--ant-color-text-tertiary);
   font-size: 14px;
 }
 .agent-chat-typing i {
@@ -222,10 +138,10 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   80%,
   100% {
     opacity: 0.3;
-  }
+}
   40% {
     opacity: 1;
-  }
+}
 }
 
 /* Markdown */
@@ -240,22 +156,22 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   font-size: 0.9em;
   padding: 1px 6px;
   border-radius: 5px;
-  background: var(--ac-code-bg);
-  border: 1px solid var(--ac-code-border);
-  color: var(--ac-code-text);
+  background: var(--app-chat-code-bg);
+  border: 1px solid var(--app-chat-code-border);
+  color: var(--app-chat-code-text);
 }
 .agent-md-pre {
-  margin: 0;
+  margin: 0 !important;
   padding: 12px 14px;
   border-radius: 10px;
-  background: var(--ac-code-bg);
-  border: 1px solid var(--ac-code-border);
-  color: var(--ac-code-text);
+  background: var(--app-chat-code-bg);
+  border: 1px solid var(--app-chat-code-border);
+  color: var(--app-chat-code-text);
   overflow-x: auto;
   white-space: pre;
   line-height: 1.6;
   scrollbar-width: thin;
-  scrollbar-color: var(--ac-scroll) transparent;
+  scrollbar-color: var(--ant-color-fill) transparent;
 }
 .agent-md-pre .agent-md-code,
 .agent-md-pre {
@@ -263,7 +179,7 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   font-size: 0.9em;
 }
 .agent-md a {
-  color: var(--ac-link);
+  color: var(--ant-color-link);
   text-decoration: underline;
   text-underline-offset: 2px;
   word-break: break-all;
@@ -275,7 +191,7 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   max-width: 100%;
   max-height: 360px;
   border-radius: 8px;
-  border: 1px solid var(--ac-image-border);
+  border: 1px solid var(--ant-color-fill-secondary);
   vertical-align: middle;
 }
 .agent-md-h {
@@ -287,13 +203,13 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   font-size: 1.1em;
 }
 .agent-md-quote {
-  margin: 0;
+  margin: 0 !important;
   padding: 2px 0 2px 12px;
-  border-left: 3px solid var(--ac-quote-border);
-  color: var(--ac-quote-text);
+  border-left: 3px solid var(--ant-color-border);
+  color: var(--ant-color-text-secondary);
 }
 .agent-md-list {
-  margin: 0;
+  margin: 0 !important;
   padding-left: 22px;
 }
 .agent-md-list li + li {
@@ -315,20 +231,20 @@ html[data-agent-chat-theme='dark'] .ant-layout {
 }
 .agent-md-table th,
 .agent-md-table td {
-  border: 1px solid var(--ac-table-border);
+  border: 1px solid var(--ant-color-border-secondary);
   padding: 6px 10px;
   vertical-align: top;
 }
 .agent-md-table th {
-  background: var(--ac-table-head);
+  background: var(--ant-color-fill-tertiary);
   font-weight: 600;
 }
 .agent-md-table tbody tr:nth-child(even) td {
-  background: var(--ac-table-stripe);
+  background: var(--ant-color-fill-quaternary);
 }
 .agent-md-hr {
   border: 0;
-  border-top: 1px solid var(--ac-border-strong);
+  border-top: 1px solid var(--ant-color-border);
   margin: 12px 0;
 }
 
@@ -354,9 +270,9 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   align-items: center;
   gap: 2px;
   padding: 4px 4px 4px 4px;
-  border: 1px solid var(--ac-border);
+  border: 1px solid var(--ant-color-border-secondary);
   border-radius: 12px;
-  background: var(--ac-surface);
+  background: var(--ant-color-fill-tertiary);
 }
 .agent-chat-pending-item img {
   max-height: 64px;
@@ -367,57 +283,54 @@ html[data-agent-chat-theme='dark'] .ant-layout {
   display: flex;
   align-items: flex-end;
   gap: 6px;
-  border: 1px solid var(--ac-border-strong);
+  border: 1px solid var(--app-chat-composer-border);
   border-radius: 26px;
   padding: 6px 8px 6px 6px;
-  background: var(--ac-composer-bg);
-  box-shadow: var(--ac-composer-shadow);
+  background: var(--app-chat-composer-bg);
+  box-shadow: var(--app-chat-composer-shadow);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .agent-chat-composer:focus-within {
-  border-color: var(--ac-focus);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ac-focus) 18%, transparent);
+  border-color: var(--ant-color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ant-color-primary) 18%, transparent);
 }
 .agent-chat-composer textarea {
   flex: 1;
   padding: 6px 4px;
   font-size: 15px;
   resize: none;
-  color: var(--ac-text) !important;
+  color: var(--ant-color-text) !important;
   background: transparent !important;
 }
 .agent-chat-composer textarea::placeholder {
-  color: var(--ac-muted) !important;
+  color: var(--ant-color-text-tertiary) !important;
 }
 
 /* 对话页里的 antd 按钮：禁用态和文字按钮在暗色下也要看得清 */
 .agent-chat .ant-btn-text {
-  color: var(--ac-muted);
+  color: var(--ant-color-text-tertiary);
 }
 .agent-chat .ant-btn-text:not(:disabled):hover {
-  color: var(--ac-text);
-  background: var(--ac-hover);
+  color: var(--ant-color-text);
+  background: var(--ant-color-fill-tertiary);
 }
 .agent-chat .ant-btn-primary:disabled {
-  background: var(--ac-border-strong);
+  background: var(--ant-color-border);
   border-color: transparent;
-  color: var(--ac-muted);
+  color: var(--ant-color-text-tertiary);
 }
 .agent-chat .ant-btn-default {
-  background: var(--ac-surface);
-  border-color: var(--ac-border-strong);
-  color: var(--ac-text);
+  background: var(--ant-color-fill-tertiary);
+  border-color: var(--ant-color-border);
+  color: var(--ant-color-text);
 }
 .agent-chat .ant-btn-default:not(:disabled):hover {
-  border-color: var(--ac-focus);
-  color: var(--ac-focus);
+  border-color: var(--ant-color-primary);
+  color: var(--ant-color-primary);
 }
 
 @media (max-width: 640px) {
   .agent-chat-row.is-user .agent-chat-bubble {
     max-width: 86%;
-  }
-  .agent-chat-theme-btn span {
-    display: none;
-  }
+}
 }

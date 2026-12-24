@@ -178,9 +178,9 @@ export default function DocEditPage() {
               style={{
                 width: '100%',
                 height: 480,
-                border: '1px solid #d9d9d9',
+                border: '1px solid var(--ant-color-border)',
                 borderRadius: 8,
-                background: '#fff',
+                background: 'var(--ant-color-bg-container)',
               }}
             />
           </Col>

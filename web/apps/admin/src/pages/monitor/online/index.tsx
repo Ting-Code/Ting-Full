@@ -52,7 +52,7 @@ export default function OnlinePage() {
       render: (_, s) => (
         <Space size={4} style={{ whiteSpace: 'nowrap' }}>
           <span>{s.username}</span>
-          {s.nickname && <span style={{ color: 'rgba(0,0,0,0.45)' }}>（{s.nickname}）</span>}
+          {s.nickname && <span style={{ color: 'var(--ant-color-text-tertiary)' }}>（{s.nickname}）</span>}
           {s.current && <Tag color="processing">当前会话</Tag>}
         </Space>
       ),
@@ -80,7 +80,7 @@ export default function OnlinePage() {
       fixed: 'right',
       render: (_, s) =>
         s.current ? (
-          <span style={{ color: 'rgba(0,0,0,0.25)' }}>-</span>
+          <span style={{ color: 'var(--ant-color-text-quaternary)' }}>-</span>
         ) : (
           <Auth code={PERMS.online.kick}>
             <Button

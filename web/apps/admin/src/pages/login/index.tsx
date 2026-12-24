@@ -265,14 +265,7 @@ function EmailLogin() {
 
 export default function LoginPage() {
   return (
-    <div
-      style={{
-        minHeight: '100%',
-        display: 'grid',
-        placeItems: 'center',
-        background: 'linear-gradient(135deg, #e6f4ff 0%, #f5f5f5 60%)',
-      }}
-    >
+    <div className="login-page">
       <Card style={{ width: 400 }}>
         <Typography.Title level={3} style={{ textAlign: 'center', marginTop: 0 }}>
           企业管理后台

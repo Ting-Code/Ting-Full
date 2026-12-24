@@ -384,7 +384,7 @@ function RoleForm({
           style={{
             maxHeight: 280,
             overflow: 'auto',
-            border: '1px solid #f0f0f0',
+            border: '1px solid var(--ant-color-border-secondary)',
             borderRadius: 6,
             padding: 8,
           }}

@@ -1,15 +1,8 @@
-import {
-  DesktopOutlined,
-  MoonOutlined,
-  PictureOutlined,
-  SendOutlined,
-  SunOutlined,
-} from '@ant-design/icons';
+import { PictureOutlined, SendOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult } from '@app/shared';
 import { App, Button, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { MarkdownView } from './MarkdownView';
-import { useChatTheme, type ThemePref } from './theme';
 import './chat.css';
 
 type ChatItem = {
@@ -52,14 +45,7 @@ export default function AgentChatPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const { pref, theme, cycle } = useChatTheme();
 
-  // 只在对话页打开期间，把外观标记挂到 html 上，让外层内容区跟对话用同一个底色；离开页面就撤掉。
-  useEffect(() => {
-    const root = document.documentElement;
-    root.setAttribute('data-agent-chat-theme', theme);
-    return () => root.removeAttribute('data-agent-chat-theme');
-  }, [theme]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -162,27 +148,14 @@ export default function AgentChatPage() {
     }
   }
 
-  const themeLabel: Record<ThemePref, string> = { system: '跟随系统', light: '浅色', dark: '暗色' };
-  const themeIcon =
-    pref === 'system' ? <DesktopOutlined /> : pref === 'light' ? <SunOutlined /> : <MoonOutlined />;
 
   return (
-    <div className="agent-chat" data-theme={theme}>
+    <div className="agent-chat">
       <div className="agent-chat-header">
         <div className="agent-chat-title">
           <strong>Agent对话</strong>
           <span>Ting云bot</span>
         </div>
-        <button
-          type="button"
-          className="agent-chat-theme-btn"
-          onClick={cycle}
-          title={`外观：${themeLabel[pref]}（点击切换）`}
-          aria-label={`外观：${themeLabel[pref]}，点击切换为${themeLabel[pref === 'system' ? 'light' : pref === 'light' ? 'dark' : 'system']}`}
-        >
-          {themeIcon}
-          <span>{themeLabel[pref]}</span>
-        </button>
       </div>
 
       <div className="agent-chat-list">

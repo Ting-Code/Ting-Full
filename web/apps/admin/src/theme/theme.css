@@ -1,0 +1,65 @@
+/*
+ * 全局主题配置：和 Ant Design 6 的 CSS 变量结合。
+ *
+ * 通用颜色（页面底色、容器、文字、边框、主色、填充色）不在这里定义，直接引用 antd 6 输出的
+ * --ant-color-* 变量。antd 6 默认开启 CSS 变量模式；App.tsx 把这组变量的 key 固定为
+ * ANTD_CSS_VAR_KEY（index.html 在 <html> 上加了同名 class），所以变量挂在 <html> 上，
+ * 整个页面（包括挂到 body 下的弹窗、下拉）都能用。
+ * 浅色 / 暗色由 ConfigProvider 的 algorithm 切换，--ant-* 的取值随之变化，这里不用再写一份暗色颜色。
+ *
+ * 下面只定义 antd 没有的部分（登录页渐变、对话页气泡、代码块、输入框等），
+ * 尽量用 antd 变量通过 color-mix 推导；只有推导不出合适效果时，才在 :root[data-theme='dark'] 里单独给暗色值。
+ * data-theme 由 theme.ts 写到 <html> 上，取值只会是 light 或 dark（「跟随系统」会先算成其中之一）。
+ */
+:root {
+  color-scheme: light;
+
+  /* 登录页背景 */
+  --app-login-bg: linear-gradient(
+    135deg,
+    var(--ant-color-primary-bg, #e6f4ff) 0%,
+    var(--ant-color-bg-layout, #f5f5f5) 60%
+  );
+
+  /* 对话页：用户气泡，文字色叠在页面底色上，得到柔和的灰 */
+  --app-chat-user-bg: color-mix(in srgb, var(--ant-color-text) 9%, var(--ant-color-bg-layout));
+  --app-chat-user-text: var(--ant-color-text);
+
+  /* 对话页：代码块，比页面底色略深一点 */
+  --app-chat-code-bg: color-mix(in srgb, var(--ant-color-text) 6%, var(--ant-color-bg-layout));
+  --app-chat-code-border: var(--ant-color-border-secondary);
+  --app-chat-code-text: var(--ant-color-text);
+
+  /* 对话页：输入框，用容器底色，浮在页面底色上 */
+  --app-chat-composer-bg: var(--ant-color-bg-container);
+  --app-chat-composer-border: var(--ant-color-border);
+  --app-chat-composer-shadow: 0 2px 10px color-mix(in srgb, #000 6%, transparent);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* 暗色下容器底色和页面底色差别很小，输入框再提亮一点，轮廓更清楚 */
+  --app-chat-composer-bg: var(--ant-color-bg-elevated);
+  --app-chat-composer-shadow: 0 2px 12px color-mix(in srgb, #000 35%, transparent);
+}
+
+html,
+body {
+  /* 兜底值只在 antd 样式注入前的首屏瞬间生效 */
+  background: var(--ant-color-bg-layout, #f5f5f5);
+  color: var(--ant-color-text, rgba(0, 0, 0, 0.88));
+}
+:root[data-theme='dark'],
+:root[data-theme='dark'] body {
+  background: var(--ant-color-bg-layout, #000);
+  color: var(--ant-color-text, rgba(255, 255, 255, 0.85));
+}
+
+/* 登录页 */
+.login-page {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  background: var(--app-login-bg);
+}

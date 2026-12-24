@@ -99,14 +99,23 @@ export default function BasicLayout() {
 
   return (
     <Layout style={{ minHeight: '100%' }}>
-      <Layout.Sider collapsible collapsed={collapsed} trigger={null} width={220} theme="dark">
+      {/* 侧边栏用 antd 的浅色主题：底色取容器色 --ant-color-bg-container，菜单文字取 --ant-color-text，
+          随全局浅色 / 暗色算法自动切换；暗色主题的侧边栏是写死的深蓝底，不跟随外观 */}
+      <Layout.Sider
+        collapsible
+        collapsed={collapsed}
+        trigger={null}
+        width={220}
+        theme="light"
+        style={{ borderInlineEnd: `1px solid ${token.colorBorderSecondary}` }}
+      >
         <div
           style={{
             height: 56,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#fff',
+            color: token.colorText,
             fontSize: collapsed ? 16 : 18,
             fontWeight: 600,
             whiteSpace: 'nowrap',
@@ -115,8 +124,8 @@ export default function BasicLayout() {
           {collapsed ? '后台' : '企业管理后台'}
         </div>
         <Menu
-          theme="dark"
           mode="inline"
+          style={{ borderInlineEnd: 'none' }}
           items={items}
           selectedKeys={[forcePassword ? '/account' : location.pathname]}
           defaultOpenKeys={defaultOpenKeys}

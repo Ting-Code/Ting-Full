@@ -281,3 +281,29 @@ func mergePendingBatch(items []*pendingAction) *pendingAction {
 	return head
 }
 
+
+
+
+// rewriteLastTurn 替换会话最后一条用户消息和最后一条助手消息的内容。
+func (m *memoryStore) rewriteLastTurn(key, user, assistant string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.chats[key]
+	if st == nil {
+		return
+	}
+	gotA, gotU := false, false
+	for i := len(st.Messages) - 1; i >= 0; i-- {
+		if !gotA && st.Messages[i].Role == "assistant" {
+			st.Messages[i].Content = assistant
+			gotA = true
+			continue
+		}
+		if gotA && !gotU && st.Messages[i].Role == "user" {
+			st.Messages[i].Content = user
+			gotU = true
+			break
+		}
+	}
+	m.saveLocked(key)
+}

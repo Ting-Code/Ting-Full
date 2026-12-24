@@ -39,6 +39,7 @@ type Bot struct {
 	long   *longMemory
 	risks  *riskCache
 	docs   *docCache
+	sched  *scheduleStore
 	dedup  *deduper
 	sem    chan struct{}
 	// queueWaitFor 仅供测试缩短排队等待；0 表示使用默认值。
@@ -94,6 +95,12 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 		base:   base,
 	}
 	b.registerDefaultTools(cli)
+	st, err := newScheduleStore(cfg.DataDir)
+	if err != nil {
+		log.Warn("定时任务目录不可写，定时任务只放内存", "err", err.Error())
+	}
+	b.sched = st
+	b.tools = append(b.tools, newSchedulePlugin(b))
 	return b
 }
 
@@ -135,6 +142,11 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	// G2：像注入但未要求绕过确认时，再强调一次规则不可改。
 	if looksLikePromptInjection(userText) {
 		sys += "\n\n" + injectionGuardPrompt
+	}
+	if b.sched != nil {
+		n := time.Now().In(scheduleLoc)
+		wd := []string{"日", "一", "二", "三", "四", "五", "六"}[int(n.Weekday())]
+		sys += "\n\n当前时间：" + n.Format("2006-01-02 15:04") + " 星期" + wd + "（Asia/Singapore）。"
 	}
 	msgs = append(msgs, chatMessage{Role: "system", Content: sys})
 	for _, h := range hist {
@@ -350,6 +362,12 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 		name := call.Function.Name
 		if name == toolNameMemory {
 			b.log.Info("工具", "name", toolNameMemory, "decision", "run")
+			if sc := scheduledScope(ctx); sc != nil {
+				b.log.Info("工具", "name", toolNameMemory, "decision", "deny", "reason", "scheduled_write")
+				sc.addBlocked("修改长期记忆：" + truncateRunes(call.Function.Arguments, 200))
+				out = append(out, toolMsg(call.ID, "定时执行时不能修改长期记忆，已记录为需要用户确认。"))
+				continue
+			}
 			if mp, ok := b.lookupTool(toolNameMemory).(*memoryPlugin); ok && mp != nil {
 				res := mp.HandleForUser(userIDFromKey(key), call.Function.Arguments)
 				out = append(out, toolMsg(call.ID, res.Content))
@@ -370,6 +388,17 @@ func (b *Bot) applyToolCalls(ctx context.Context, key string, now time.Time, cal
 			b.log.Info("工具", "name", name, "decision", "deny", "reason", res.LogReason, "cmd", res.LogPreview)
 			out = append(out, toolMsg(call.ID, res.Content))
 		case toolConfirm:
+			if sc := scheduledScope(ctx); sc != nil {
+				// 定时执行没有人在场确认：不执行，也不登记为待确认，只把需要确认的内容告诉创建者。
+				body := res.Preview
+				if body == "" && res.Pending != nil {
+					body = res.Pending.Summary
+				}
+				sc.addBlocked(body)
+				b.log.Info("工具", "name", name, "decision", "deny", "reason", "scheduled_needs_confirm", "risk", res.LogRisk, "cmd", res.LogPreview)
+				out = append(out, toolMsg(call.ID, "这是定时执行，该操作需要用户确认，所以没有执行，也不会登记为待确认。请在最终结果里告诉用户这项需要确认的操作："+body))
+				continue
+			}
 			b.log.Info("工具", "name", name, "decision", "confirm", "risk", res.LogRisk, "cmd", res.LogPreview)
 			if res.Pending != nil {
 				confirms = append(confirms, res.Pending)

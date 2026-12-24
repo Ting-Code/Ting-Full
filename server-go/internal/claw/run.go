@@ -27,6 +27,7 @@ func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 	}
 	mux := newMuxReplier(newFeishuReply(cfg))
 	bot := New(ctx, cfg, log, model, mux)
+	bot.startScheduler()
 
 	var httpWG sync.WaitGroup
 	var httpErr error

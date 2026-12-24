@@ -155,3 +155,15 @@ go build -trimpath -ldflags="-s -w" -o claw ./cmd/claw
 - 按类别禁用 `auth`、`config`、`profile`、`update` 和裸 `api`（查看它们的帮助除外）。
 - 每个用户+会话最近 24 条对话写入 `CLAW_DATA_DIR/history/`，保留 30 天，重启不丢。助手侧会附一句「本轮实际做了」的短事实（不含 CLI 帮助原文、不含原始 JSON），方便追问。
 - 每个用户一个长期记忆文件 `CLAW_DATA_DIR/memory/<hash>.md`，最多约 3000 字，模型可用 `update_long_term_memory` 追加或删除。
+
+## 定时任务（manage_schedule）
+
+一类通用的定时能力，不为某一种提醒（天气、待办等）单独做工具。用户可以说「每天早上告诉我天气和待办」「两分钟后提醒我……」。
+
+- **工具名：** `manage_schedule`，`action` 为 `create` / `list` / `cancel`。
+  - `create`：`instruction` 写清到点要做什么；`repeat` 为 `once`（默认）、`daily`、`weekly`（配 `weekdays`）。一次性用 `at`：`+2m`、`HH:MM`、`YYYY-MM-DD HH:MM`；重复任务用 `time`（`HH:MM`）。可选 `title`。
+  - `list`：列出当前用户的任务及 ID。`cancel`：按 `id` 取消，`all` 取消当前会话创建的全部任务。只能取消自己创建的任务。
+- **时间：** 一律按 Asia/Singapore 解释和显示；系统提示里附当前时间，便于换算「两分钟后」。
+- **保存：** `CLAW_DATA_DIR/schedules.json`，重启后仍有效。停机期间错过的任务：一次性任务和 24 小时内错过的重复任务会在启动后补跑一次；更早错过的重复任务顺延到下一次。检查间隔约 10 秒。
+- **结果去向：** 回到创建任务的原对话。飞书：主动发到原会话（单聊或群）。网页对话是同步请求-响应，没有推送通道：结果写入该网页会话的对话记录，网页读取历史记录（`GET /api/agent/chat` → claw `/v1/history`）时可以看到。
+- **确认规则不放松：** 定时执行时没有人在场确认。需要确认的操作（写入、删除、改服务、给别人发消息等）不会执行，也不会登记成待确认；修改长期记忆、新建或取消定时任务同样不做。结果里会列出这些需要确认的操作，请创建者回到对话里按平时流程处理。

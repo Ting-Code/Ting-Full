@@ -49,6 +49,7 @@ func (b *Bot) Accept(msg Message) {
 
 	ctx, cancel := context.WithTimeout(b.base, b.cfg.ModelTimeout)
 	defer cancel()
+	ctx = context.WithValue(ctx, turnScopeKey{}, &turnScope{msg: msg})
 
 	key := memoryKey(msg.UserID, msg.SessionID)
 	now := time.Now()

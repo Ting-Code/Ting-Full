@@ -1,8 +1,16 @@
-import { PictureOutlined, SendOutlined } from '@ant-design/icons';
+import {
+  DesktopOutlined,
+  MoonOutlined,
+  PictureOutlined,
+  SendOutlined,
+  SunOutlined,
+} from '@ant-design/icons';
 import { agentApi, type AgentChatResult } from '@app/shared';
-import { App, Button, Input, Space, Typography } from 'antd';
+import { App, Button, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { MarkdownView } from './MarkdownView';
+import { useChatTheme, type ThemePref } from './theme';
+import './chat.css';
 
 type ChatItem = {
   id: string;
@@ -44,6 +52,14 @@ export default function AgentChatPage() {
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const { pref, theme, cycle } = useChatTheme();
+
+  // 只在对话页打开期间，把外观标记挂到 html 上，让外层内容区跟对话用同一个底色；离开页面就撤掉。
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-agent-chat-theme', theme);
+    return () => root.removeAttribute('data-agent-chat-theme');
+  }, [theme]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -146,84 +162,57 @@ export default function AgentChatPage() {
     }
   }
 
+  const themeLabel: Record<ThemePref, string> = { system: '跟随系统', light: '浅色', dark: '暗色' };
+  const themeIcon =
+    pref === 'system' ? <DesktopOutlined /> : pref === 'light' ? <SunOutlined /> : <MoonOutlined />;
+
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: 'calc(100vh - 132px)',
-        minHeight: 460,
-        background: '#fff',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'baseline',
-          justifyContent: 'space-between',
-          padding: '4px 8px 12px',
-          borderBottom: '1px solid #f0f0f0',
-        }}
-      >
-        <span style={{ fontSize: 16, fontWeight: 600, color: '#1a1a1a' }}>Agent对话</span>
-        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
-          Ting云bot
-        </Typography.Text>
+    <div className="agent-chat" data-theme={theme}>
+      <div className="agent-chat-header">
+        <div className="agent-chat-title">
+          <strong>Agent对话</strong>
+          <span>Ting云bot</span>
+        </div>
+        <button
+          type="button"
+          className="agent-chat-theme-btn"
+          onClick={cycle}
+          title={`外观：${themeLabel[pref]}（点击切换）`}
+          aria-label={`外观：${themeLabel[pref]}，点击切换为${themeLabel[pref === 'system' ? 'light' : pref === 'light' ? 'dark' : 'system']}`}
+        >
+          {themeIcon}
+          <span>{themeLabel[pref]}</span>
+        </button>
       </div>
 
-      <div style={{ flex: 1, overflow: 'auto', padding: '20px 12px 8px' }}>
-        <div style={{ maxWidth: 760, margin: '0 auto' }}>
-          {loadingHistory && <Typography.Text type="secondary">正在读取历史对话…</Typography.Text>}
+      <div className="agent-chat-list">
+        <div className="agent-chat-inner">
+          {loadingHistory && <span className="agent-chat-muted">正在读取历史对话…</span>}
           {!loadingHistory && items.length === 0 && (
-            <div style={{ padding: '48px 8px', textAlign: 'center', color: 'rgba(0,0,0,0.45)' }}>
+            <div className="agent-chat-empty">
               有什么可以帮你的？
-              <div style={{ marginTop: 8, fontSize: 13 }}>写操作会先请你确认，确认后才会执行。</div>
+              <div>写操作会先请你确认，确认后才会执行。</div>
             </div>
           )}
           {items.map((item) => {
             const mine = item.role === 'user';
+            const showText = !(item.text === '[图片]' && item.images?.length);
             return (
-              <div
-                key={item.id}
-                style={{
-                  display: 'flex',
-                  justifyContent: mine ? 'flex-end' : 'flex-start',
-                  marginBottom: mine ? 18 : 22,
-                }}
-              >
-                <div
-                  style={{
-                    maxWidth: mine ? '72%' : '100%',
-                    whiteSpace: mine ? 'pre-wrap' : 'normal',
-                    wordBreak: 'break-word',
-                    padding: mine ? '10px 16px' : '2px 2px',
-                    borderRadius: mine ? 22 : 0,
-                    background: mine ? '#f4f4f4' : 'transparent',
-                    color: '#1a1a1a',
-                    fontSize: 15,
-                    lineHeight: 1.7,
-                  }}
-                >
+              <div key={item.id} className={`agent-chat-row ${mine ? 'is-user' : 'is-assistant'}`}>
+                <div className="agent-chat-bubble">
                   {item.images && item.images.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: item.text && item.text !== '[图片]' ? 8 : 0 }}>
+                    <div
+                      className="agent-chat-images"
+                      style={{ marginBottom: showText ? 8 : 0 }}
+                    >
                       {item.images.map((src, i) => (
-                        <img
-                          key={`${item.id}-${i}`}
-                          src={src}
-                          alt="发送的图片"
-                          style={{
-                            display: 'block',
-                            maxWidth: '100%',
-                            maxHeight: 240,
-                            borderRadius: 12,
-                          }}
-                        />
+                        <img key={`${item.id}-${i}`} src={src} alt="发送的图片" />
                       ))}
                     </div>
                   )}
                   {item.role === 'assistant' ? (
                     <MarkdownView text={item.text} />
-                  ) : item.text !== '[图片]' || !item.images?.length ? (
+                  ) : showText ? (
                     item.text
                   ) : null}
                 </div>
@@ -231,32 +220,37 @@ export default function AgentChatPage() {
             );
           })}
           {sending && (
-            <Typography.Text type="secondary" style={{ fontSize: 14 }}>
-              正在回复…
-            </Typography.Text>
+            <div className="agent-chat-row is-assistant">
+              <div className="agent-chat-typing" role="status" aria-label="正在回复">
+                <i />
+                <i />
+                <i />
+                <span style={{ marginLeft: 4 }}>正在回复…</span>
+              </div>
+            </div>
           )}
           <div ref={bottomRef} />
         </div>
       </div>
 
-      <div style={{ padding: '8px 12px 12px' }}>
-        <div style={{ maxWidth: 760, margin: '0 auto' }}>
+      <div className="agent-chat-footer">
+        <div className="agent-chat-inner">
           {pendingConfirm && (
-            <Space style={{ marginBottom: 10 }}>
+            <div className="agent-chat-confirm">
               <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [])}>
                 确认执行
               </Button>
               <Button shape="round" disabled={sending} onClick={() => send('取消', [])}>
                 取消
               </Button>
-            </Space>
+            </div>
           )}
 
           {images.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <div className="agent-chat-pending">
               {images.map((src, i) => (
-                <div key={`pending-${i}`} style={{ position: 'relative' }}>
-                  <img src={src} alt="待发送图片" style={{ maxHeight: 64, maxWidth: 120, borderRadius: 10 }} />
+                <div key={`pending-${i}`} className="agent-chat-pending-item">
+                  <img src={src} alt="待发送图片" />
                   <Button
                     type="text"
                     size="small"
@@ -285,18 +279,7 @@ export default function AgentChatPage() {
             }}
           />
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-end',
-              gap: 6,
-              border: '1px solid #e6e6e6',
-              borderRadius: 26,
-              padding: '6px 8px 6px 6px',
-              background: '#fff',
-              boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
-            }}
-          >
+          <div className="agent-chat-composer">
             <Button
               type="text"
               shape="circle"
@@ -331,7 +314,6 @@ export default function AgentChatPage() {
               }}
               autoSize={{ minRows: 1, maxRows: 8 }}
               disabled={sending || loadingHistory}
-              style={{ flex: 1, padding: '6px 4px', fontSize: 15, resize: 'none' }}
               onPressEnter={(e) => {
                 if (!e.shiftKey) {
                   e.preventDefault();

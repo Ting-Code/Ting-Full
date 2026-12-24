@@ -383,5 +383,8 @@ func replyWhenToolsExhausted(msgs []chatMessage) string {
 	if partial := partialDocListReply(msgs); partial != "" {
 		return partial
 	}
+	if partial := partialRecordListReply(msgs); partial != "" {
+		return partial
+	}
 	return replyToolRoundsExhausted
 }

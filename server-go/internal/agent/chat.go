@@ -46,8 +46,9 @@ func New(baseURL, token string) *Service {
 }
 
 type chatReq struct {
-	Text  string `json:"text"`
-	Image string `json:"image"`
+	Text   string   `json:"text"`
+	Image  string   `json:"image"`
+	Images []string `json:"images"`
 }
 
 type chatResp struct {
@@ -56,9 +57,10 @@ type chatResp struct {
 }
 
 type clawReq struct {
-	Text      string `json:"text"`
-	SessionID string `json:"session_id"`
-	Image     string `json:"image,omitempty"`
+	Text      string   `json:"text"`
+	SessionID string   `json:"session_id"`
+	Image     string   `json:"image,omitempty"`
+	Images    []string `json:"images,omitempty"`
 }
 
 type clawResp struct {
@@ -104,10 +106,24 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	text := strings.TrimSpace(req.Text)
 	image := strings.TrimSpace(req.Image)
+	images := make([]string, 0, len(req.Images))
+	for _, item := range req.Images {
+		item = strings.TrimSpace(item)
+		if item != "" {
+			images = append(images, item)
+		}
+	}
 	var c httpx.Checker
-	c.Check(text != "" || image != "", "text", "请输入内容或选择图片")
+	c.Check(text != "" || image != "" || len(images) > 0, "text", "请输入内容或选择图片")
 	c.Check(utf8.RuneCountInString(text) <= 8000, "text", "内容太长，请缩短后再发")
+	c.Check(len(images) <= 6, "images", "一次最多发送 6 张图片")
 	c.Check(len(image) <= 6<<20, "image", "图片太大，请换一张小一点的")
+	total := len(image)
+	for _, item := range images {
+		c.Check(len(item) <= 6<<20, "images", "图片太大，请换一张小一点的")
+		total += len(item)
+	}
+	c.Check(total <= 20<<20, "images", "这些图片加起来太大，请少选几张或换小一点的")
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
@@ -116,6 +132,7 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		Text:      text,
 		SessionID: webSession(r),
 		Image:     image,
+		Images:    images,
 	})
 	if err != nil {
 		return nil, err

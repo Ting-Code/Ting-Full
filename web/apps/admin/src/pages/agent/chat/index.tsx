@@ -8,7 +8,7 @@ type ChatItem = {
   id: string;
   role: 'user' | 'assistant';
   text: string;
-  image?: string;
+  images?: string[];
   needsConfirm?: boolean;
 };
 
@@ -31,11 +31,14 @@ function readImage(file: File): Promise<string> {
   });
 }
 
+
+const maxPendingImages = 6;
+
 export default function AgentChatPage() {
   const { message } = App.useApp();
   const [items, setItems] = useState<ChatItem[]>([]);
   const [text, setText] = useState('');
-  const [image, setImage] = useState('');
+  const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState(false);
@@ -80,24 +83,47 @@ export default function AgentChatPage() {
     };
   }, [message]);
 
-  async function send(raw: string, attached = image) {
+
+  async function addImages(files: File[]) {
+    const loaded: string[] = [];
+    for (const file of files) {
+      try {
+        loaded.push(await readImage(file));
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '读取图片失败');
+      }
+    }
+    if (loaded.length === 0) {
+      return;
+    }
+    setImages((prev) => {
+      const next = [...prev, ...loaded];
+      if (next.length > maxPendingImages) {
+        message.error('一次最多发送 6 张图片');
+        return next.slice(0, maxPendingImages);
+      }
+      return next;
+    });
+  }
+
+  async function send(raw: string, attached = images) {
     const content = raw.trim();
-    if ((!content && !attached) || sending || loadingHistory) {
+    if ((!content && attached.length === 0) || sending || loadingHistory) {
       return;
     }
     const userItem: ChatItem = {
       id: `u-${Date.now()}`,
       role: 'user',
       text: content || '[图片]',
-      image: attached || undefined,
+      images: attached.length > 0 ? attached : undefined,
     };
     setItems((prev) => [...prev, userItem]);
     setText('');
-    setImage('');
+    setImages([]);
     setSending(true);
     setPendingConfirm(false);
     try {
-      const res: AgentChatResult = await agentApi.chat(content, attached || undefined);
+      const res: AgentChatResult = await agentApi.chat(content, attached.length > 0 ? attached : undefined);
       setItems((prev) => [
         ...prev,
         {
@@ -178,22 +204,26 @@ export default function AgentChatPage() {
                     lineHeight: 1.7,
                   }}
                 >
-                  {item.image && (
-                    <img
-                      src={item.image}
-                      alt="发送的图片"
-                      style={{
-                        display: 'block',
-                        maxWidth: '100%',
-                        maxHeight: 240,
-                        marginBottom: item.text && item.text !== '[图片]' ? 8 : 0,
-                        borderRadius: 12,
-                      }}
-                    />
+                  {item.images && item.images.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: item.text && item.text !== '[图片]' ? 8 : 0 }}>
+                      {item.images.map((src, i) => (
+                        <img
+                          key={`${item.id}-${i}`}
+                          src={src}
+                          alt="发送的图片"
+                          style={{
+                            display: 'block',
+                            maxWidth: '100%',
+                            maxHeight: 240,
+                            borderRadius: 12,
+                          }}
+                        />
+                      ))}
+                    </div>
                   )}
                   {item.role === 'assistant' ? (
                     <MarkdownView text={item.text} />
-                  ) : item.text !== '[图片]' || !item.image ? (
+                  ) : item.text !== '[图片]' || !item.images?.length ? (
                     item.text
                   ) : null}
                 </div>
@@ -213,21 +243,29 @@ export default function AgentChatPage() {
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
           {pendingConfirm && (
             <Space style={{ marginBottom: 10 }}>
-              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', '')}>
+              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [])}>
                 确认执行
               </Button>
-              <Button shape="round" disabled={sending} onClick={() => send('取消', '')}>
+              <Button shape="round" disabled={sending} onClick={() => send('取消', [])}>
                 取消
               </Button>
             </Space>
           )}
 
-          {image && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <img src={image} alt="待发送图片" style={{ maxHeight: 64, maxWidth: 120, borderRadius: 10 }} />
-              <Button type="text" size="small" onClick={() => setImage('')}>
-                移除
-              </Button>
+          {images.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+              {images.map((src, i) => (
+                <div key={`pending-${i}`} style={{ position: 'relative' }}>
+                  <img src={src} alt="待发送图片" style={{ maxHeight: 64, maxWidth: 120, borderRadius: 10 }} />
+                  <Button
+                    type="text"
+                    size="small"
+                    onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    移除
+                  </Button>
+                </div>
+              ))}
             </div>
           )}
 
@@ -236,15 +274,14 @@ export default function AgentChatPage() {
             type="file"
             accept="image/jpeg,image/png,image/gif,image/webp"
             hidden
+            multiple
             onChange={(e) => {
-              const file = e.target.files?.[0];
+              const files = Array.from(e.target.files ?? []);
               e.target.value = '';
-              if (!file) {
+              if (files.length === 0) {
                 return;
               }
-              void readImage(file)
-                .then(setImage)
-                .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+              void addImages(files);
             }}
           />
 
@@ -278,18 +315,18 @@ export default function AgentChatPage() {
                 if (!items) {
                   return;
                 }
+                const files: File[] = [];
                 for (const item of items) {
                   if (item.kind === 'file' && item.type.startsWith('image/')) {
                     const file = item.getAsFile();
-                    if (!file) {
-                      continue;
+                    if (file) {
+                      files.push(file);
                     }
-                    e.preventDefault();
-                    void readImage(file)
-                      .then(setImage)
-                      .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
-                    return;
                   }
+                }
+                if (files.length > 0) {
+                  e.preventDefault();
+                  void addImages(files);
                 }
               }}
               autoSize={{ minRows: 1, maxRows: 8 }}
@@ -307,7 +344,7 @@ export default function AgentChatPage() {
               shape="circle"
               icon={<SendOutlined />}
               loading={sending}
-              disabled={loadingHistory || (!text.trim() && !image)}
+              disabled={loadingHistory || (!text.trim() && images.length === 0)}
               onClick={() => void send(text)}
               aria-label="发送"
             />

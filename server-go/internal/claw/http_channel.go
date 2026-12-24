@@ -67,9 +67,10 @@ func (m *muxReplier) ReplyText(ctx context.Context, to outbound) error {
 const webChatType = "web"
 
 type httpChatRequest struct {
-	Text      string `json:"text"`
-	SessionID string `json:"session_id"`
-	Image     string `json:"image"`
+	Text      string   `json:"text"`
+	SessionID string   `json:"session_id"`
+	Image     string   `json:"image"`
+	Images    []string `json:"images"`
 }
 
 type httpChatResponse struct {
@@ -135,7 +136,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
 	var req httpChatRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -144,17 +145,36 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		return
 	}
 	text := strings.TrimSpace(req.Text)
-	image, imageOK := normalizeIncomingImage(req.Image)
-	if strings.TrimSpace(req.Image) != "" && !imageOK {
-		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "这张图片无法识别。请换一张 JPEG、PNG、GIF 或 WebP。"})
+	rawImages := append([]string{}, req.Images...)
+	if strings.TrimSpace(req.Image) != "" {
+		rawImages = append([]string{req.Image}, rawImages...)
+	}
+	if len(rawImages) > 6 {
+		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "一次最多发送 6 张图片。"})
 		return
 	}
-	if text == "" && image == "" {
+	var images []string
+	for _, raw := range rawImages {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		image, ok := normalizeIncomingImage(raw)
+		if !ok {
+			writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "有图片无法识别。请换 JPEG、PNG、GIF 或 WebP。"})
+			return
+		}
+		images = append(images, image)
+	}
+	if text == "" && len(images) == 0 {
 		http.Error(w, "empty text", http.StatusBadRequest)
 		return
 	}
 	if text == "" {
-		text = "请看这张图片。"
+		if len(images) > 1 {
+			text = "请看这些图片。"
+		} else {
+			text = "请看这张图片。"
+		}
 	}
 	if utf8.RuneCountInString(text) > maxInputRunes {
 		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: replyTooLong})
@@ -186,7 +206,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		ChatType:  webChatType,
 		Text:      text,
 		Kind:      KindOK,
-		Images:    imageList(image),
+		Images:    images,
 	})
 
 	timeout := cfg.ModelTimeout + 30*time.Second

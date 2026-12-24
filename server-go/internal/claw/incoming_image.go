@@ -63,8 +63,8 @@ func postImageKeys(content string) []string {
 	collect(&body)
 	collect(body.ZhCN)
 	collect(body.EnUS)
-	if len(keys) > 3 {
-		keys = keys[:3]
+	if len(keys) > 6 {
+		keys = keys[:6]
 	}
 	return keys
 }

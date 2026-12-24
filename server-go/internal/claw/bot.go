@@ -291,7 +291,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
 	storedUser := userText
 	if len(images) > 0 {
-		if strings.TrimSpace(storedUser) == "" || storedUser == "请看这张图片。" {
+		if strings.TrimSpace(storedUser) == "" || storedUser == "请看这张图片。" || storedUser == "请看这些图片。" {
 			storedUser = "[图片]"
 		} else {
 			storedUser = "[图片] " + storedUser

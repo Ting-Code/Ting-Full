@@ -77,6 +77,7 @@ type postEl struct {
 	Text     string `json:"text"`
 	Href     string `json:"href"`
 	UserName string `json:"user_name"`
+	ImageKey string `json:"image_key"`
 }
 
 func postText(content string) (string, bool) {

@@ -16,7 +16,7 @@ export type AgentHistoryResult = {
 };
 
 export const agentApi = {
-  chat: (text: string) =>
-    http.post<AgentChatResult>('/agent/chat', { text }, { timeout: 180_000 }),
+  chat: (text: string, image?: string) =>
+    http.post<AgentChatResult>('/agent/chat', image ? { text, image } : { text }, { timeout: 180_000 }),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),
 };

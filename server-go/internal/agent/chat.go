@@ -46,7 +46,8 @@ func New(baseURL, token string) *Service {
 }
 
 type chatReq struct {
-	Text string `json:"text"`
+	Text  string `json:"text"`
+	Image string `json:"image"`
 }
 
 type chatResp struct {
@@ -57,6 +58,7 @@ type chatResp struct {
 type clawReq struct {
 	Text      string `json:"text"`
 	SessionID string `json:"session_id"`
+	Image     string `json:"image,omitempty"`
 }
 
 type clawResp struct {
@@ -101,9 +103,11 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	text := strings.TrimSpace(req.Text)
+	image := strings.TrimSpace(req.Image)
 	var c httpx.Checker
-	c.Required("text", text, "请输入内容")
+	c.Check(text != "" || image != "", "text", "请输入内容或选择图片")
 	c.Check(utf8.RuneCountInString(text) <= 8000, "text", "内容太长，请缩短后再发")
+	c.Check(len(image) <= 6<<20, "image", "图片太大，请换一张小一点的")
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
@@ -111,6 +115,7 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := json.Marshal(clawReq{
 		Text:      text,
 		SessionID: webSession(r),
+		Image:     image,
 	})
 	if err != nil {
 		return nil, err

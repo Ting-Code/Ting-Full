@@ -123,6 +123,9 @@ func LimitBody(def int64, prefix string, large int64) Middleware {
 				if strings.HasPrefix(r.URL.Path, prefix) {
 					n = large
 				}
+				if strings.HasPrefix(r.URL.Path, "/api/agent/chat") && n < 8<<20 {
+					n = 8 << 20
+				}
 				r.Body = http.MaxBytesReader(w, r.Body, n)
 			}
 			next.ServeHTTP(w, r)

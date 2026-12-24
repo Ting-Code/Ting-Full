@@ -93,8 +93,42 @@ type chatRequest struct {
 type chatMessage struct {
 	Role       string     `json:"role"`
 	Content    string     `json:"content,omitempty"`
+	Images     []string   `json:"-"`
 	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
+}
+
+// MarshalJSON 在这条用户消息带图片时，把 content 写成模型要求的图文数组。
+// 没有图片时仍按原来的字符串发送。
+func (m chatMessage) MarshalJSON() ([]byte, error) {
+	type plain struct {
+		Role       string     `json:"role"`
+		Content    string     `json:"content,omitempty"`
+		ToolCalls  []toolCall `json:"tool_calls,omitempty"`
+		ToolCallID string     `json:"tool_call_id,omitempty"`
+	}
+	if len(m.Images) == 0 {
+		return json.Marshal(plain{Role: m.Role, Content: m.Content, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})
+	}
+	type imageURL struct {
+		URL string `json:"url"`
+	}
+	type part struct {
+		Type     string    `json:"type"`
+		Text     string    `json:"text,omitempty"`
+		ImageURL *imageURL `json:"image_url,omitempty"`
+	}
+	parts := make([]part, 0, 1+len(m.Images))
+	if strings.TrimSpace(m.Content) != "" {
+		parts = append(parts, part{Type: "text", Text: m.Content})
+	}
+	for _, img := range m.Images {
+		parts = append(parts, part{Type: "image_url", ImageURL: &imageURL{URL: img}})
+	}
+	return json.Marshal(struct {
+		Role    string `json:"role"`
+		Content []part `json:"content"`
+	}{Role: m.Role, Content: parts})
 }
 
 type toolCall struct {

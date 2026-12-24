@@ -98,7 +98,7 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 // Wait 等到已经收下的消息处理完。
 func (b *Bot) Wait() { b.wg.Wait() }
 
-func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) (string, error) {
+func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, images []string) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
 	// 文档查找说明在挂了飞书 CLI 时附上；其它渠道/工具不硬塞飞书专用说明。
@@ -136,7 +136,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		}
 		msgs = append(msgs, h)
 	}
-	msgs = append(msgs, chatMessage{Role: "user", Content: userText})
+	msgs = append(msgs, chatMessage{Role: "user", Content: userText, Images: images})
 
 	tools := b.toolsForModel()
 	withTools := len(tools) > 0
@@ -289,8 +289,16 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		stored = truncateRunes(final+"\n（上一轮工具返回："+strings.Join(clean, "；")+"）", 1600)
 	}
 	// 只把用户话与最终助手回复写入短历史，避免把 tool 明细撑爆内存。
+	storedUser := userText
+	if len(images) > 0 {
+		if strings.TrimSpace(storedUser) == "" || storedUser == "请看这张图片。" {
+			storedUser = "[图片]"
+		} else {
+			storedUser = "[图片] " + storedUser
+		}
+	}
 	b.memory.append(key, now,
-		chatMessage{Role: "user", Content: userText},
+		chatMessage{Role: "user", Content: storedUser},
 		chatMessage{Role: "assistant", Content: stored},
 	)
 	return final, nil

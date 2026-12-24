@@ -69,6 +69,7 @@ const webChatType = "web"
 type httpChatRequest struct {
 	Text      string `json:"text"`
 	SessionID string `json:"session_id"`
+	Image     string `json:"image"`
 }
 
 type httpChatResponse struct {
@@ -134,7 +135,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
 	var req httpChatRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -143,9 +144,17 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		return
 	}
 	text := strings.TrimSpace(req.Text)
-	if text == "" {
+	image, imageOK := normalizeIncomingImage(req.Image)
+	if strings.TrimSpace(req.Image) != "" && !imageOK {
+		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "这张图片无法识别。请换一张 JPEG、PNG、GIF 或 WebP。"})
+		return
+	}
+	if text == "" && image == "" {
 		http.Error(w, "empty text", http.StatusBadRequest)
 		return
+	}
+	if text == "" {
+		text = "请看这张图片。"
 	}
 	if utf8.RuneCountInString(text) > maxInputRunes {
 		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: replyTooLong})
@@ -177,6 +186,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		ChatType:  webChatType,
 		Text:      text,
 		Kind:      KindOK,
+		Images:    imageList(image),
 	})
 
 	timeout := cfg.ModelTimeout + 30*time.Second

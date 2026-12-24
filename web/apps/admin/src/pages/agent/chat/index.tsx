@@ -1,4 +1,4 @@
-import { CommentOutlined, SendOutlined } from '@ant-design/icons';
+import { CommentOutlined, PictureOutlined, SendOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult } from '@app/shared';
 import { App, Button, Card, Input, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -8,13 +8,35 @@ type ChatItem = {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  image?: string;
   needsConfirm?: boolean;
 };
+
+const imageTypes = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
+
+function readImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!imageTypes.has(file.type)) {
+      reject(new Error('请选择 JPEG、PNG、GIF 或 WebP 图片'));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error('图片太大，请换一张小一点的'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function AgentChatPage() {
   const { message } = App.useApp();
   const [items, setItems] = useState<ChatItem[]>([]);
   const [text, setText] = useState('');
+  const [image, setImage] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
   const [sending, setSending] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -58,18 +80,24 @@ export default function AgentChatPage() {
     };
   }, [message]);
 
-  async function send(raw: string) {
+  async function send(raw: string, attached = image) {
     const content = raw.trim();
-    if (!content || sending || loadingHistory) {
+    if ((!content && !attached) || sending || loadingHistory) {
       return;
     }
-    const userItem: ChatItem = { id: `u-${Date.now()}`, role: 'user', text: content };
+    const userItem: ChatItem = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      text: content || '[图片]',
+      image: attached || undefined,
+    };
     setItems((prev) => [...prev, userItem]);
     setText('');
+    setImage('');
     setSending(true);
     setPendingConfirm(false);
     try {
-      const res: AgentChatResult = await agentApi.chat(content);
+      const res: AgentChatResult = await agentApi.chat(content, attached || undefined);
       setItems((prev) => [
         ...prev,
         {
@@ -130,7 +158,14 @@ export default function AgentChatPage() {
                 color: item.role === 'user' ? '#fff' : 'rgba(0,0,0,0.88)',
               }}
             >
-              {item.role === 'assistant' ? <MarkdownView text={item.text} /> : item.text}
+              {item.image && (
+                <img
+                  src={item.image}
+                  alt="发送的图片"
+                  style={{ display: 'block', maxWidth: '100%', maxHeight: 240, marginBottom: item.text && item.text !== '[图片]' ? 8 : 0, borderRadius: 6 }}
+                />
+              )}
+              {item.role === 'assistant' ? <MarkdownView text={item.text} /> : item.text !== '[图片]' || !item.image ? item.text : null}
             </div>
           </div>
         ))}
@@ -142,17 +177,49 @@ export default function AgentChatPage() {
 
       {pendingConfirm && (
         <Space style={{ marginBottom: 12 }}>
-          <Button type="primary" disabled={sending} onClick={() => send('确认')}>
+          <Button type="primary" disabled={sending} onClick={() => send('确认', '')}>
             确认执行
           </Button>
-          <Button danger disabled={sending} onClick={() => send('取消')}>
+          <Button danger disabled={sending} onClick={() => send('取消', '')}>
             取消
           </Button>
           <Typography.Text type="secondary">也可以直接在下方输入「确认」或「取消」</Typography.Text>
         </Space>
       )}
 
+      {image && (
+        <Space style={{ marginBottom: 8 }}>
+          <img src={image} alt="待发送图片" style={{ maxHeight: 72, maxWidth: 120, borderRadius: 6 }} />
+          <Button size="small" onClick={() => setImage('')}>
+            移除图片
+          </Button>
+        </Space>
+      )}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/gif,image/webp"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) {
+            return;
+          }
+          void readImage(file)
+            .then(setImage)
+            .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+        }}
+      />
       <Space.Compact style={{ width: '100%' }}>
+        <Button
+          icon={<PictureOutlined />}
+          disabled={sending || loadingHistory}
+          onClick={() => fileRef.current?.click()}
+          style={{ height: 'auto' }}
+        >
+          图片
+        </Button>
         <Input.TextArea
           value={text}
           onChange={(e) => setText(e.target.value)}

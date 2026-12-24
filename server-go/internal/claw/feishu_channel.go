@@ -1,6 +1,7 @@
 package claw
 
 import (
+	"strings"
 	"context"
 	"time"
 
@@ -56,6 +57,25 @@ func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) err
 		}()
 		// Extract 放在 goroutine 内，与拆分前调度一致，避免连发时更容易撞上单飞信号量。
 		kind, text := Extract(in.messageType, in.content, in.mentions)
+		var images []string
+		if keys := feishuImageKeys(in.messageType, in.content); len(keys) > 0 {
+			for _, key := range keys {
+				data, err := b.downloadFeishuImage(context.Background(), in.messageID, key)
+				if err != nil {
+					b.log.Info("下载用户图片失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()))
+					continue
+				}
+				if url, ok := imageDataURL(data); ok {
+					images = append(images, url)
+				}
+			}
+			if len(images) > 0 {
+				kind = KindOK
+				if strings.TrimSpace(text) == "" {
+					text = "请看这张图片。"
+				}
+			}
+		}
 		b.Accept(Message{
 			UserID:    in.openID,
 			SessionID: in.chatID,
@@ -63,6 +83,7 @@ func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) err
 			ChatType:  in.chatType,
 			Text:      text,
 			Kind:      kind,
+			Images:    images,
 		})
 	}()
 	return nil

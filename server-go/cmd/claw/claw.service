@@ -25,6 +25,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+# 本机命令工作目录在 lark-home 下；上线时用 drop-in 增加 ReadWritePaths=/opt/ting-claw/lark-home
 MemoryMax=256M
 
 [Install]

@@ -68,6 +68,8 @@ func (b *Bot) registerDefaultTools(cli cliRunner) {
 	for _, w := range newWebPlugins() {
 		b.tools = append(b.tools, w)
 	}
+	// 本机命令执行：通用能力，始终挂上；隔离靠进程用户与 systemd。
+	b.tools = append(b.tools, newShellPlugin(ensureCommandWorkDir(b.cfg), b.cfg.CommandTimeout, b.cfg.Redact))
 }
 
 // RegisterTool 供测试或后续扩展挂接额外 CLI/工具。同名工具会被替换。

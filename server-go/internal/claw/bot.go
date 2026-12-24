@@ -190,8 +190,8 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 	for round := 0; round < limit; round++ {
 		turn, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
-			if partial := partialDocListReply(msgs); partial != "" {
-				b.log.Info("模型调用失败，改用已有文档列表回复", "err", b.cfg.Redact(err.Error()))
+			if partial := partialResultReply(msgs); partial != "" {
+				b.log.Info("模型调用失败，改用已有查询结果回复", "err", b.cfg.Redact(err.Error()))
 				final = partial
 				finished = true
 				break
@@ -240,8 +240,8 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time) 
 		b.log.Info("工具轮次用尽，继续带工具再问一次", "rounds", limit)
 		turn2, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
-			if partial := partialDocListReply(msgs); partial != "" {
-				b.log.Info("末轮模型调用失败，改用已有文档列表回复", "err", b.cfg.Redact(err.Error()))
+			if partial := partialResultReply(msgs); partial != "" {
+				b.log.Info("末轮模型调用失败，改用已有查询结果回复", "err", b.cfg.Redact(err.Error()))
 				final = partial
 			} else {
 				return "", err

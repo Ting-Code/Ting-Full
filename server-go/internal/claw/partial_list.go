@@ -380,11 +380,16 @@ func partialDocListReply(msgs []chatMessage) string {
 
 // replyWhenToolsExhausted 轮数用尽（或模型超时）时的用户回复：有列表结果就先列，否则用通用提示。
 func replyWhenToolsExhausted(msgs []chatMessage) string {
-	if partial := partialDocListReply(msgs); partial != "" {
-		return partial
-	}
-	if partial := partialRecordListReply(msgs); partial != "" {
+	if partial := partialResultReply(msgs); partial != "" {
 		return partial
 	}
 	return replyToolRoundsExhausted
+}
+
+// partialResultReply 返回本轮已经查到的文档列表或表格记录；都没有时返回空串。
+func partialResultReply(msgs []chatMessage) string {
+	if partial := partialDocListReply(msgs); partial != "" {
+		return partial
+	}
+	return partialRecordListReply(msgs)
 }

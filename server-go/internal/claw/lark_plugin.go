@@ -139,6 +139,9 @@ func (p *larkCLIPlugin) Handle(ctx context.Context, rawArgs string) pluginResult
 		}
 		if rerr != nil {
 			content := "执行失败: " + rerr.Error()
+			if hint := invalidBaseTokenHint(rerr.Error()); hint != "" {
+				content += "\n\n" + hint
+			}
 			if help := p.commandHelp(ctx, args); help != "" {
 				content += "\n\n这条命令的 --help（CLI 原文，可据此修正参数，不必再单独查）：\n" + help
 			}
@@ -248,4 +251,13 @@ func (p *larkCLIPlugin) commandHelp(ctx context.Context, args []string) string {
 	}
 	p.docs.put(helpArgs, out)
 	return out
+}
+
+// invalidBaseTokenHint 在多维表格拒绝 base token 时，说明知识库节点要先换成表格自己的 token。
+// 不写入任何具体文档或表格 ID。
+func invalidBaseTokenHint(errText string) string {
+	if !strings.Contains(errText, "param baseToken is invalid") {
+		return ""
+	}
+	return "这个 --base-token 不是多维表格自己的 token。如果它来自知识库节点，先用 wiki +node-get 查看该节点；节点类型是 bitable 时，改用返回结果里的 obj_token 作为 --base-token，不要再用原来的节点 token 重试。"
 }

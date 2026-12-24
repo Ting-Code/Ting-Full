@@ -46,6 +46,7 @@ type feishuMessage struct {
 //
 // post 发送失败时退回可读的纯文本，避免整条回复丢失。
 func (f *feishuReply) ReplyText(ctx context.Context, to outbound) error {
+	to.Text = f.prepareFeishuImages(ctx, to.Text)
 	primary, err := chooseFeishuMessage(to.Text)
 	if err != nil {
 		return err

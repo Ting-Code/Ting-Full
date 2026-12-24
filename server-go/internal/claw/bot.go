@@ -200,6 +200,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	// 改为继续带 tools 多给同样多的轮数。
 	limit := rounds
 	extended := false
+	intentChecked := false
 	for round := 0; round < limit; round++ {
 		turn, err := b.model.Complete(ctx, msgs, tools)
 		if err != nil {
@@ -212,6 +213,17 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 			return "", err
 		}
 		turn = recoverLeaked(turn)
+		// 程序检查第一步是否直接执行命令而没有体现理解需求；每轮最多检查一次。
+		if !intentChecked && len(turn.ToolCalls) > 0 {
+			intentChecked = true
+			var answered bool
+			turn, answered = b.checkIntentBeforeTools(ctx, msgs, tools, userText, turn)
+			if answered {
+				final = turn.Content
+				finished = true
+				break
+			}
+		}
 		if len(turn.ToolCalls) == 0 {
 			b.log.Info("模型回合", "round", round+1, "tool_calls", 0, "reply_chars", len([]rune(strings.TrimSpace(turn.Content))))
 			final = turn.Content

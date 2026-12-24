@@ -31,6 +31,8 @@ func maSend(bot *Bot, id, text string) {
 func maGatherTurns() []turnResult {
 	return []turnResult{
 		{ToolCalls: []toolCall{maCall("c1", "docs", "+fetch", "--doc", "项目信息")}},
+		// 理解检查：模型说明需求后再次发起同样的调用。
+		{Content: "用户想要项目信息的要点。", ToolCalls: []toolCall{maCall("c1", "docs", "+fetch", "--doc", "项目信息")}},
 		{Content: "草稿：项目信息里有三点。"},
 	}
 }
@@ -46,7 +48,7 @@ func TestMultiAgentOffKeepsSinglePath(t *testing.T) {
 	reply := &recordingReply{}
 	cli := &fakeCLI{out: "项目信息正文", help: testHelp}
 	maSend(maBot(model, reply, cli, false), "om_ma_off", maComplex)
-	if len(model.requests) != 2 {
+	if len(model.requests) != 3 {
 		t.Fatalf("switch off should not add organizer call, calls=%d", len(model.requests))
 	}
 	if strings.Contains(model.requests[0][0].Content, gathererPrompt) {
@@ -81,16 +83,16 @@ func TestMultiAgentOnComplexSplits(t *testing.T) {
 	model := &recordingModel{turns: append(maGatherTurns(), turnResult{Content: "整理后的三点总结"})}
 	reply := &recordingReply{}
 	maSend(maBot(model, reply, &fakeCLI{out: "项目信息正文", help: testHelp}, true), "om_ma_on", maComplex)
-	if len(model.requests) != 3 {
+	if len(model.requests) != 4 {
 		t.Fatalf("expected gatherer 2 calls + organizer 1, calls=%d", len(model.requests))
 	}
 	if !strings.Contains(model.requests[0][0].Content, gathererPrompt) {
 		t.Fatal("gatherer prompt missing")
 	}
-	if model.flags[2] {
+	if model.flags[3] {
 		t.Fatal("organizer must be called without tools")
 	}
-	org := model.requests[2]
+	org := model.requests[3]
 	if !strings.Contains(org[0].Content, organizerPrompt) {
 		t.Fatal("organizer system prompt missing")
 	}

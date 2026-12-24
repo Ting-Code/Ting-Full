@@ -279,7 +279,15 @@ func handleHTTPHistory(w http.ResponseWriter, r *http.Request, cfg Config, bot *
 		if (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
 			continue
 		}
-		out.Messages = append(out.Messages, httpHistoryMessage{Role: m.Role, Content: m.Content})
+		content := m.Content
+		if m.Role == "assistant" {
+			// 内部备注「本轮实际做了」留给模型追问时参考，不展示给网页用户。
+			content = stripHistoryActionNote(content)
+			if strings.TrimSpace(content) == "" {
+				continue
+			}
+		}
+		out.Messages = append(out.Messages, httpHistoryMessage{Role: m.Role, Content: content})
 	}
 	writeHTTPJSON(w, http.StatusOK, out)
 }

@@ -89,3 +89,16 @@ func historyAssistantContent(final string, msgs []chatMessage, reflectNotes []st
 	}
 	return truncateRunes(final+"\n（本轮实际做了："+strings.Join(parts, "；")+"）", 1600)
 }
+
+// historyActionMarker 是写入短期历史的内部备注开头。
+const historyActionMarker = "\n（本轮实际做了："
+
+// stripHistoryActionNote 去掉助手历史末尾的内部备注，只用于展示给用户。
+// 备注被截断、没有结尾括号时也去掉。
+func stripHistoryActionNote(content string) string {
+	i := strings.LastIndex(content, historyActionMarker)
+	if i < 0 {
+		return content
+	}
+	return strings.TrimRight(content[:i], "\n")
+}

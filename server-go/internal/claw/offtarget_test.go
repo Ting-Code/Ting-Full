@@ -11,6 +11,7 @@ func TestOffTargetSuccessGetsOneReview(t *testing.T) {
 	cli := &fakeCLI{out: "{\"items\":[{\"title\":\"十二月记账\"}]}", help: testHelp}
 	model := &recordingModel{turns: []turnResult{
 		{ToolCalls: []toolCall{{ID: "c1", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"drive\",\"+search\",\"--query\",\"记账\"]}"}}}},
+		{ToolCalls: []toolCall{{ID: "c1", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"drive\",\"+search\",\"--query\",\"记账\"]}"}}}},
 		{Content: "完成了"},
 		{Content: "搜索到「十二月记账」页面，需要的话我可以继续打开正文。"},
 	}}
@@ -18,10 +19,10 @@ func TestOffTargetSuccessGetsOneReview(t *testing.T) {
 	bot := NewWithCLI(context.Background(), Config{OwnerOpenID: "ou_owner", LarkCLIPath: "/x", ToolMaxRounds: 6, SystemPrompt: "test", ModelTimeout: 30 * time.Second}, discardLog(), model, reply, cli)
 	_ = bot.OnMessage(context.Background(), msgEvent("ou_owner", "user", "om_off1", "text", "{\"text\":\"帮我查一下记账表\"}"))
 	bot.Wait()
-	if len(model.requests) != 3 {
-		t.Fatalf("expected gather + final + one off-target review, got %d", len(model.requests))
+	if len(model.requests) != 4 {
+		t.Fatalf("expected intent check + gather + final + one off-target review, got %d", len(model.requests))
 	}
-	last := model.requests[2]
+	last := model.requests[3]
 	if last[len(last)-1].Content != resultCheckPrompt {
 		t.Fatalf("expected result check prompt, got %#v", last[len(last)-1].Content)
 	}
@@ -34,6 +35,7 @@ func TestOffTargetSuccessGetsOneReview(t *testing.T) {
 func TestOffTargetReviewStillConfirmsWrites(t *testing.T) {
 	cli := &fakeCLI{out: "项目信息正文", help: testHelp}
 	model := &recordingModel{turns: []turnResult{
+		{ToolCalls: []toolCall{{ID: "c1", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"docs\",\"+fetch\",\"--doc\",\"项目信息\"]}"}}}},
 		{ToolCalls: []toolCall{{ID: "c1", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"docs\",\"+fetch\",\"--doc\",\"项目信息\"]}"}}}},
 		{Content: "已经发给他了"},
 		{ToolCalls: []toolCall{{ID: "c2", Type: "function", Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"im\",\"+messages-send\",\"--chat-id\",\"oc_demo\",\"--text\",\"三点\"]}"}}}},

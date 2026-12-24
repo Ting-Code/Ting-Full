@@ -223,7 +223,26 @@ export default function AgentChatPage() {
         <Input.TextArea
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder="输入消息，Enter 发送，Shift+Enter 换行"
+          placeholder="输入消息，Enter 发送，Shift+Enter 换行。也可以直接粘贴图片"
+          onPaste={(e) => {
+            const items = e.clipboardData?.items;
+            if (!items) {
+              return;
+            }
+            for (const item of items) {
+              if (item.kind === 'file' && item.type.startsWith('image/')) {
+                const file = item.getAsFile();
+                if (!file) {
+                  continue;
+                }
+                e.preventDefault();
+                void readImage(file)
+                  .then(setImage)
+                  .catch((error: unknown) => message.error(error instanceof Error ? error.message : '读取图片失败'));
+                return;
+              }
+            }
+          }}
           autoSize={{ minRows: 2, maxRows: 6 }}
           disabled={sending || loadingHistory}
           onPressEnter={(e) => {

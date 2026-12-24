@@ -317,7 +317,16 @@ func touchesSecretPath(cmd string) bool {
 	return secretPathPattern.MatchString(cmd)
 }
 
-var writeShellSyntax = regexp.MustCompile(`(?:>>?|<<|\btee\b|\bdd\b)`)
+var (
+	fdOnlyRedirect   = regexp.MustCompile(`\d*>&\d+|&>/dev/null`)
+	writeShellSyntax = regexp.MustCompile(`(?:>>|<<|(?:^|[^&])>\s*[^&\s]|\btee\b|\bdd\b)`)
+)
+
+// hasWriteShellSyntax 识别写入向重定向；2>&1 / >&2 这类只在文件描述符之间转接的不算写入。
+func hasWriteShellSyntax(cmd string) bool {
+	cleaned := fdOnlyRedirect.ReplaceAllString(cmd, " ")
+	return writeShellSyntax.MatchString(cleaned)
+}
 
 var readOnlyCommands = map[string]bool{
 	"ls": true, "dir": true, "pwd": true, "echo": true, "printf": true,
@@ -343,7 +352,7 @@ var readOnlySystemctl = map[string]bool{
 }
 
 func looksReadOnlyShellCommand(cmd string) bool {
-	if writeShellSyntax.MatchString(cmd) {
+	if hasWriteShellSyntax(cmd) {
 		return false
 	}
 	segments := splitShellSegments(cmd)

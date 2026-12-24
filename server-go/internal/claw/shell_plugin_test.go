@@ -22,6 +22,8 @@ func TestShellClassifyReadWriteSecret(t *testing.T) {
 		"ls -la /opt/ting-claw",
 		"cat /etc/os-release",
 		"ps aux | grep claw",
+		"ls -ld /tmp/x 2>&1",
+		"systemctl status ting-claw --no-pager 2>&1 | head -5",
 		"du -sh /opt/ting-claw/lark-home",
 	}
 	for _, c := range reads {

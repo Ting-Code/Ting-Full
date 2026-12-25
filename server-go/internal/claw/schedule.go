@@ -563,7 +563,7 @@ func (b *Bot) runScheduledJob(job scheduleJob) {
 		"定时执行只能做读取和查询：如果需要写入、删除、改服务、改记忆或给别人发消息，不要尝试绕过，直接在结果里说明需要用户确认的具体操作。",
 		schedulePrefix, nowText, job.Instruction)
 	b.log.Info("定时任务开始", "job", job.ID, "kind", job.Kind, "chat_type", job.ChatType)
-	answer, err := b.runTurn(ctx, job.ownerKey(), prompt, time.Now(), nil)
+	answer, err := b.runTurn(ctx, job.ownerKey(), prompt, time.Now(), nil, nil)
 	failed := err != nil
 	if failed {
 		answer = "这次定时任务没有完成：模型暂时没有回应。"

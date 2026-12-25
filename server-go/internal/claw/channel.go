@@ -16,7 +16,8 @@ type Message struct {
 	ChatType  string // 如 p2p、group；其它渠道可自定义
 	Text      string
 	Kind      TextKind
-	Images    []string // 当前这条消息里的图片，data URL，只用于这一轮
+	Images    []string       // 当前这条消息里的图片，data URL，只用于这一轮
+	Files     []IncomingFile // 当前这条消息里的文件（文档、表格、日志等），只用于这一轮
 }
 
 // Accept 是助理核心入口：对话、确认门、模型循环与回复都从这里走。
@@ -76,7 +77,7 @@ func (b *Bot) Accept(msg Message) {
 		"max_rounds", b.cfg.ToolMaxRounds,
 	)
 	started := time.Now()
-	answer, err := b.runTurn(ctx, key, msg.Text, now, msg.Images)
+	answer, err := b.runTurn(ctx, key, msg.Text, now, msg.Images, msg.Files)
 	if err != nil {
 		if b.base.Err() != nil {
 			b.log.Info("已停止，放弃回复", "message_id", msg.MessageID)
@@ -188,7 +189,6 @@ func (b *Bot) resumePendingActions(ctx context.Context, pending *pendingAction) 
 	}
 	return strings.Join(parts, "\n")
 }
-
 
 func (b *Bot) send(msg Message, text string) {
 	if leakedToolCallText(text) {

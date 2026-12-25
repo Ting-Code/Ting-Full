@@ -67,10 +67,11 @@ func (m *muxReplier) ReplyText(ctx context.Context, to outbound) error {
 const webChatType = "web"
 
 type httpChatRequest struct {
-	Text      string   `json:"text"`
-	SessionID string   `json:"session_id"`
-	Image     string   `json:"image"`
-	Images    []string `json:"images"`
+	Text      string             `json:"text"`
+	SessionID string             `json:"session_id"`
+	Image     string             `json:"image"`
+	Images    []string           `json:"images"`
+	Files     []httpIncomingFile `json:"files"`
 }
 
 type httpChatResponse struct {
@@ -168,9 +169,17 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		}
 		images = append(images, image)
 	}
-	if text == "" && len(images) == 0 {
+	files, fileErr := decodeHTTPFiles(req.Files)
+	if fileErr != "" {
+		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: fileErr})
+		return
+	}
+	if text == "" && len(images) == 0 && len(files) == 0 {
 		http.Error(w, "empty text", http.StatusBadRequest)
 		return
+	}
+	if text == "" && len(images) == 0 {
+		text = "请看我发的文件。"
 	}
 	if text == "" {
 		if len(images) > 1 {
@@ -210,6 +219,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		Text:      text,
 		Kind:      KindOK,
 		Images:    images,
+		Files:     files,
 	})
 
 	timeout := cfg.ModelTimeout + 30*time.Second
@@ -283,6 +293,10 @@ func handleHTTPHistory(w http.ResponseWriter, r *http.Request, cfg Config, bot *
 			continue
 		}
 		content := m.Content
+		if m.Role == "user" {
+			// 文件保存位置只留给模型追问时参考，不展示给网页用户。
+			content = stripHistoryFilePaths(content)
+		}
 		if m.Role == "assistant" {
 			// 内部备注「本轮实际做了」留给模型追问时参考，不展示给网页用户。
 			content = stripHistoryActionNote(content)

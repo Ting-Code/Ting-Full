@@ -1,8 +1,8 @@
 package claw
 
 import (
-	"strings"
 	"context"
+	"strings"
 	"time"
 
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
@@ -76,6 +76,24 @@ func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) err
 				}
 			}
 		}
+		var files []IncomingFile
+		if key, name, ok := feishuFileRef(in.messageType, in.content); ok {
+			data, err := b.downloadFeishuFile(context.Background(), in.messageID, key)
+			if err != nil {
+				b.log.Info("下载用户文件失败", "message_id", in.messageID, "err", b.cfg.Redact(err.Error()))
+				kind = KindOK
+				text = "（用户发来了文件「" + safeFileName(name) + "」，但下载失败了。请直接告诉用户文件没有收到，请稍后再发一次。）"
+			} else if len(data) > maxIncomingFileBytes {
+				kind = KindOK
+				text = "（用户发来了文件「" + safeFileName(name) + "」，但文件超过 8MB，没有读取。请直接告诉用户文件太大。）"
+			} else {
+				files = append(files, IncomingFile{Name: name, Data: data})
+				kind = KindOK
+				if strings.TrimSpace(text) == "" {
+					text = "请看我发的文件。"
+				}
+			}
+		}
 		b.Accept(Message{
 			UserID:    in.openID,
 			SessionID: in.chatID,
@@ -84,6 +102,7 @@ func (b *Bot) OnMessage(_ context.Context, event *larkim.P2MessageReceiveV1) err
 			Text:      text,
 			Kind:      kind,
 			Images:    images,
+			Files:     files,
 		})
 	}()
 	return nil

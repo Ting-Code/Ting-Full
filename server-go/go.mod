@@ -1,12 +1,14 @@
 module ting/server
 
-go 1.24
+go 1.24.1
 
 require (
 	github.com/go-sql-driver/mysql v1.9.3
 	github.com/larksuite/oapi-sdk-go/v3 v3.14.0
+	github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
 	github.com/redis/go-redis/v9 v9.7.3
 	golang.org/x/crypto v0.36.0
+	golang.org/x/text v0.34.0
 )
 
 require (

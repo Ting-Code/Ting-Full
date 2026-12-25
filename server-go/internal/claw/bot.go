@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	replyUnsupported         = "这一版只接收文字消息。"
+	replyUnsupported         = "这一版只接收文字、图片和文件消息。"
 	replyEmpty               = "没有读到文字，请发文本。"
 	replyTooLong             = "这条消息太长了，请缩短后再发。"
 	replyBusy                = "上一条还在处理，请稍后再发。"
@@ -107,7 +107,7 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 // Wait 等到已经收下的消息处理完。
 func (b *Bot) Wait() { b.wg.Wait() }
 
-func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, images []string) (string, error) {
+func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, images []string, files []IncomingFile) (string, error) {
 	hist, _ := b.memory.snapshot(key, now)
 	msgs := make([]chatMessage, 0, len(hist)+2+b.cfg.ToolMaxRounds*4)
 	// 文档查找说明在挂了飞书 CLI 时附上；其它渠道/工具不硬塞飞书专用说明。
@@ -163,7 +163,24 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 		}
 		msgs = append(msgs, h)
 	}
-	msgs = append(msgs, chatMessage{Role: "user", Content: userText, Images: images})
+	// 用户发来的文件：保存并提取文字后附在这条消息后面；历史里只记文件名。
+	modelUserText := userText
+	fileNote := ""
+	if len(files) > 0 {
+		var fileImages []string
+		var block string
+		block, fileImages, fileNote = b.prepareIncomingFiles(key, files)
+		if block != "" {
+			modelUserText = strings.TrimSpace(userText + "\n\n" + block)
+		}
+		if len(fileImages) > 0 {
+			images = append(append([]string{}, images...), fileImages...)
+			if len(images) > 6 {
+				images = images[:6]
+			}
+		}
+	}
+	msgs = append(msgs, chatMessage{Role: "user", Content: modelUserText, Images: images})
 
 	tools := b.toolsForModel()
 	withTools := len(tools) > 0
@@ -334,6 +351,13 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 			storedUser = "[图片]"
 		} else {
 			storedUser = "[图片] " + storedUser
+		}
+	}
+	if fs := fileNote; fs != "" {
+		if strings.TrimSpace(userText) == "" || userText == "请看我发的文件。" {
+			storedUser = fs
+		} else {
+			storedUser = fs + " " + storedUser
 		}
 	}
 	b.memory.append(key, now,

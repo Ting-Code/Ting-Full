@@ -367,3 +367,23 @@
   font-size: 12px;
   color: var(--ant-color-text-tertiary);
 }
+
+.agent-chat-files {
+  font-size: 14px;
+  opacity: 0.9;
+}
+.agent-chat-pending-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 10px;
+  border-radius: 12px;
+  background: var(--ant-color-fill-quaternary);
+  font-size: 13px;
+  max-width: 100%;
+}
+.agent-chat-pending-file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

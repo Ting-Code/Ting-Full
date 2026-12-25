@@ -31,11 +31,21 @@ export type AgentSchedulesResult = {
   timezone: string;
 };
 
+export type AgentChatFile = {
+  name: string;
+  /** data URL 或纯 base64 */
+  data: string;
+};
+
 export const agentApi = {
-  chat: (text: string, images?: string[]) =>
+  chat: (text: string, images?: string[], files?: AgentChatFile[]) =>
     http.post<AgentChatResult>(
       '/agent/chat',
-      images && images.length > 0 ? { text, images } : { text },
+      {
+        text,
+        ...(images && images.length > 0 ? { images } : {}),
+        ...(files && files.length > 0 ? { files } : {}),
+      },
       { timeout: 180_000 },
     ),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),

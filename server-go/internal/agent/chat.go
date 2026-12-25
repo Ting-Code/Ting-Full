@@ -46,9 +46,15 @@ func New(baseURL, token string) *Service {
 }
 
 type chatReq struct {
-	Text   string   `json:"text"`
-	Image  string   `json:"image"`
-	Images []string `json:"images"`
+	Text   string     `json:"text"`
+	Image  string     `json:"image"`
+	Images []string   `json:"images"`
+	Files  []chatFile `json:"files"`
+}
+
+type chatFile struct {
+	Name string `json:"name"`
+	Data string `json:"data"`
 }
 
 type chatResp struct {
@@ -57,10 +63,11 @@ type chatResp struct {
 }
 
 type clawReq struct {
-	Text      string   `json:"text"`
-	SessionID string   `json:"session_id"`
-	Image     string   `json:"image,omitempty"`
-	Images    []string `json:"images,omitempty"`
+	Text      string     `json:"text"`
+	SessionID string     `json:"session_id"`
+	Image     string     `json:"image,omitempty"`
+	Images    []string   `json:"images,omitempty"`
+	Files     []chatFile `json:"files,omitempty"`
 }
 
 type clawResp struct {
@@ -114,7 +121,18 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	var c httpx.Checker
-	c.Check(text != "" || image != "" || len(images) > 0, "text", "请输入内容或选择图片")
+	files := make([]chatFile, 0, len(req.Files))
+	for _, f := range req.Files {
+		if strings.TrimSpace(f.Data) != "" {
+			files = append(files, chatFile{Name: strings.TrimSpace(f.Name), Data: strings.TrimSpace(f.Data)})
+		}
+	}
+	c.Check(text != "" || image != "" || len(images) > 0 || len(files) > 0, "text", "请输入内容或选择图片、文件")
+	c.Check(len(files) <= 3, "files", "一次最多发送 3 个文件")
+	for _, f := range files {
+		c.Check(len(f.Data) <= 12<<20, "files", "文件太大，单个文件最多 8MB")
+		c.Check(len([]rune(f.Name)) <= 200, "files", "文件名太长")
+	}
 	c.Check(utf8.RuneCountInString(text) <= 8000, "text", "内容太长，请缩短后再发")
 	c.Check(len(images) <= 6, "images", "一次最多发送 6 张图片")
 	c.Check(len(image) <= 6<<20, "image", "图片太大，请换一张小一点的")
@@ -123,7 +141,10 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		c.Check(len(item) <= 6<<20, "images", "图片太大，请换一张小一点的")
 		total += len(item)
 	}
-	c.Check(total <= 20<<20, "images", "这些图片加起来太大，请少选几张或换小一点的")
+	for _, f := range files {
+		total += len(f.Data)
+	}
+	c.Check(total <= 22<<20, "images", "这些图片和文件加起来太大，请少选几个或换小一点的")
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
@@ -133,6 +154,7 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		SessionID: webSession(r),
 		Image:     image,
 		Images:    images,
+		Files:     files,
 	})
 	if err != nil {
 		return nil, err

@@ -1,4 +1,4 @@
-import { ClockCircleOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, PaperClipOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult, type AgentScheduleItem } from '@app/shared';
 import { App, Button, Drawer, Empty, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ type ChatItem = {
   role: 'user' | 'assistant';
   text: string;
   images?: string[];
+  files?: string[];
   needsConfirm?: boolean;
 };
 
@@ -34,6 +35,30 @@ function readImage(file: File): Promise<string> {
 
 
 const maxPendingImages = 6;
+const maxPendingFiles = 3;
+const maxFileBytes = 8 * 1024 * 1024;
+
+type PendingFile = { name: string; data: string; size: number };
+
+function readAnyFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (file.size > maxFileBytes) {
+      reject(new Error(`「${file.name}」太大，单个文件最多 8MB`));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error(`读取「${file.name}」失败`));
+    reader.readAsDataURL(file);
+  });
+}
+
+function formatSize(n: number): string {
+  if (n >= 1024 * 1024) {
+    return `${(n / 1024 / 1024).toFixed(1)}MB`;
+  }
+  return `${Math.max(1, Math.round(n / 1024))}KB`;
+}
 
 export default function AgentChatPage() {
   const { message } = App.useApp();
@@ -41,6 +66,8 @@ export default function AgentChatPage() {
   const [text, setText] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  const docRef = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -125,24 +152,57 @@ export default function AgentChatPage() {
     });
   }
 
-  async function send(raw: string, attached = images) {
+  async function addFiles(list: File[]) {
+    const loaded: PendingFile[] = [];
+    for (const file of list) {
+      if (imageTypes.has(file.type)) {
+        // 图片仍按图片发送，交给模型看图。
+        void addImages([file]);
+        continue;
+      }
+      try {
+        loaded.push({ name: file.name, data: await readAnyFile(file), size: file.size });
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '读取文件失败');
+      }
+    }
+    if (loaded.length === 0) {
+      return;
+    }
+    setFiles((prev) => {
+      const next = [...prev, ...loaded];
+      if (next.length > maxPendingFiles) {
+        message.error('一次最多发送 3 个文件');
+        return next.slice(0, maxPendingFiles);
+      }
+      return next;
+    });
+  }
+
+  async function send(raw: string, attached = images, attachedFiles = files) {
     const content = raw.trim();
-    if ((!content && attached.length === 0) || sending || loadingHistory) {
+    if ((!content && attached.length === 0 && attachedFiles.length === 0) || sending || loadingHistory) {
       return;
     }
     const userItem: ChatItem = {
       id: `u-${Date.now()}`,
       role: 'user',
-      text: content || '[图片]',
+      text: content || (attached.length > 0 ? '[图片]' : '[文件]'),
       images: attached.length > 0 ? attached : undefined,
+      files: attachedFiles.length > 0 ? attachedFiles.map((f) => f.name) : undefined,
     };
     setItems((prev) => [...prev, userItem]);
     setText('');
     setImages([]);
+    setFiles([]);
     setSending(true);
     setPendingConfirm(false);
     try {
-      const res: AgentChatResult = await agentApi.chat(content, attached.length > 0 ? attached : undefined);
+      const res: AgentChatResult = await agentApi.chat(
+        content,
+        attached.length > 0 ? attached : undefined,
+        attachedFiles.length > 0 ? attachedFiles.map((f) => ({ name: f.name, data: f.data })) : undefined,
+      );
       setItems((prev) => [
         ...prev,
         {
@@ -239,7 +299,7 @@ export default function AgentChatPage() {
           )}
           {items.map((item) => {
             const mine = item.role === 'user';
-            const showText = !(item.text === '[图片]' && item.images?.length);
+            const showText = !(item.text === '[图片]' && item.images?.length) && !(item.text === '[文件]' && item.files?.length);
             return (
               <div key={item.id} className={`agent-chat-row ${mine ? 'is-user' : 'is-assistant'}`}>
                 <div className="agent-chat-bubble">
@@ -250,6 +310,13 @@ export default function AgentChatPage() {
                     >
                       {item.images.map((src, i) => (
                         <img key={`${item.id}-${i}`} src={src} alt="发送的图片" />
+                      ))}
+                    </div>
+                  )}
+                  {item.files && item.files.length > 0 && (
+                    <div className="agent-chat-files" style={{ marginBottom: showText ? 6 : 0 }}>
+                      {item.files.map((name, i) => (
+                        <div key={`${item.id}-f-${i}`}>📎 {name}</div>
                       ))}
                     </div>
                   )}
@@ -280,10 +347,10 @@ export default function AgentChatPage() {
         <div className="agent-chat-inner">
           {pendingConfirm && (
             <div className="agent-chat-confirm">
-              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [])}>
+              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [], [])}>
                 确认执行
               </Button>
-              <Button shape="round" disabled={sending} onClick={() => send('取消', [])}>
+              <Button shape="round" disabled={sending} onClick={() => send('取消', [], [])}>
                 取消
               </Button>
             </div>
@@ -305,6 +372,39 @@ export default function AgentChatPage() {
               ))}
             </div>
           )}
+
+          {files.length > 0 && (
+            <div className="agent-chat-pending">
+              {files.map((f, i) => (
+                <div key={`pending-file-${i}`} className="agent-chat-pending-file">
+                  <span>
+                    📎 {f.name}（{formatSize(f.size)}）
+                  </span>
+                  <Button
+                    type="text"
+                    size="small"
+                    onClick={() => setFiles((prev) => prev.filter((_, idx) => idx !== i))}
+                  >
+                    移除
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <input
+            ref={docRef}
+            type="file"
+            hidden
+            multiple
+            onChange={(e) => {
+              const list = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              if (list.length > 0) {
+                void addFiles(list);
+              }
+            }}
+          />
 
           <input
             ref={fileRef}
@@ -330,6 +430,15 @@ export default function AgentChatPage() {
               disabled={sending || loadingHistory}
               onClick={() => fileRef.current?.click()}
               aria-label="添加图片"
+            />
+            <Button
+              type="text"
+              shape="circle"
+              icon={<PaperClipOutlined />}
+              disabled={sending || loadingHistory}
+              onClick={() => docRef.current?.click()}
+              aria-label="添加文件"
+              title="添加文件（文档、表格、日志等，最多 3 个，每个 8MB）"
             />
             <Input.TextArea
               variant="borderless"
@@ -369,7 +478,7 @@ export default function AgentChatPage() {
               shape="circle"
               icon={<SendOutlined />}
               loading={sending}
-              disabled={loadingHistory || (!text.trim() && images.length === 0)}
+              disabled={loadingHistory || (!text.trim() && images.length === 0 && files.length === 0)}
               onClick={() => void send(text)}
               aria-label="发送"
             />

@@ -354,6 +354,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 		}
 	}
 	if fs := fileNote; fs != "" {
+		fs += historyFileFollowUpHint
 		if strings.TrimSpace(userText) == "" || userText == "请看我发的文件。" {
 			storedUser = fs
 		} else {

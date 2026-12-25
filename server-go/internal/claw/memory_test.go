@@ -44,7 +44,7 @@ func TestHistoryBounded(t *testing.T) {
 		m.append(key, time.Now(), chatMessage{Role: "user", Content: "x"})
 	}
 	msgs, _ := m.snapshot(key, time.Now())
-	if len(msgs) != maxHistoryMessages {
+	if len(msgs) > maxHistoryHighWater || len(msgs) < maxHistoryMessages {
 		t.Fatalf("len %d", len(msgs))
 	}
 }

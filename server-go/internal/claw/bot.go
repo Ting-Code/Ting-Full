@@ -109,6 +109,9 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	b.skills = sk
 	b.tools = append(b.tools, newSkillPlugin(b))
 	b.tools = append(b.tools, newDeliverFilePlugin(b))
+	if b.memory != nil {
+		b.memory.onFold = b.scheduleDigestRewrite
+	}
 	return b
 }
 

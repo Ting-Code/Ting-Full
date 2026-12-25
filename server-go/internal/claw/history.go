@@ -29,17 +29,20 @@ type pendingAction struct {
 }
 
 type chatState struct {
-	Messages  []chatMessage  `json:"messages"`
-	Digest    string         `json:"digest,omitempty"` // 被折叠的更早对话摘要，有长度上限
-	Pending   *pendingAction `json:"pending,omitempty"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	Messages     []chatMessage  `json:"messages"`
+	Digest       string         `json:"digest,omitempty"`        // 被折叠的更早对话摘要，有长度上限
+	DigestGen    uint64         `json:"digest_gen,omitempty"`    // 每次折叠加一，后台改写只能写回同一代
+	DigestSource string         `json:"digest_source,omitempty"` // 后台滚动摘要用的已脱敏材料
+	Pending      *pendingAction `json:"pending,omitempty"`
+	UpdatedAt    time.Time      `json:"updated_at"`
 }
 
 // memoryStore 保存每个用户+会话的最近对话。dir 非空时写入磁盘，重启后仍可接上。
 type memoryStore struct {
-	mu    sync.Mutex
-	chats map[string]*chatState
-	dir   string
+	mu     sync.Mutex
+	chats  map[string]*chatState
+	dir    string
+	onFold func(key string, gen uint64)
 }
 
 func newMemoryStore() *memoryStore {
@@ -78,9 +81,13 @@ func newPersistentMemoryStore(dir string) (*memoryStore, error) {
 			_ = os.Remove(filepath.Join(hdir, e.Name()))
 			continue
 		}
-		if len(rec.State.Messages) > maxHistoryMessages {
+		// 启动只做抽取折叠，不调用模型。
+		if len(rec.State.Messages) > maxHistoryHighWater {
 			drop := len(rec.State.Messages) - maxHistoryMessages
-			rec.State.Digest = mergeDigest(rec.State.Digest, distillMessages(rec.State.Messages[:drop]))
+			folded := rec.State.Messages[:drop]
+			rec.State.DigestSource = foldSourceText(rec.State.Digest, folded)
+			rec.State.Digest = mergeDigest(rec.State.Digest, distillMessages(folded))
+			rec.State.DigestGen++
 			rec.State.Messages = rec.State.Messages[drop:]
 		}
 		m.chats[rec.Key] = rec.State
@@ -160,7 +167,6 @@ func (m *memoryStore) append(key string, now time.Time, msgs ...chatMessage) {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.purgeLocked(now)
 	st := m.chats[key]
 	if st == nil {
@@ -168,13 +174,25 @@ func (m *memoryStore) append(key string, now time.Time, msgs ...chatMessage) {
 		m.chats[key] = st
 	}
 	st.Messages = append(st.Messages, msgs...)
-	if len(st.Messages) > maxHistoryMessages {
+	folded := false
+	var gen uint64
+	if len(st.Messages) > maxHistoryHighWater {
 		drop := len(st.Messages) - maxHistoryMessages
-		st.Digest = mergeDigest(st.Digest, distillMessages(st.Messages[:drop]))
+		dropped := st.Messages[:drop]
+		st.DigestSource = foldSourceText(st.Digest, dropped)
+		st.Digest = mergeDigest(st.Digest, distillMessages(dropped))
+		st.DigestGen++
 		st.Messages = append([]chatMessage(nil), st.Messages[drop:]...)
+		folded = true
+		gen = st.DigestGen
 	}
 	st.UpdatedAt = now
 	m.saveLocked(key)
+	hook := m.onFold
+	m.mu.Unlock()
+	if folded && hook != nil {
+		hook(key, gen)
+	}
 }
 
 func (m *memoryStore) setPending(key string, now time.Time, pending *pendingAction) {
@@ -223,7 +241,6 @@ func (m *memoryStore) purgeLocked(now time.Time) {
 		}
 	}
 }
-
 
 // clonePending 深拷贝待确认操作（含同批后续项）。
 func clonePending(p *pendingAction) *pendingAction {
@@ -286,8 +303,34 @@ func mergePendingBatch(items []*pendingAction) *pendingAction {
 	return head
 }
 
+// digestRewriteJob 返回某一代摘要的后台改写材料。代数已变化时 ok 为 false。
+func (m *memoryStore) digestRewriteJob(key string, gen uint64) (source string, ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.chats[key]
+	if st == nil || st.DigestGen != gen || strings.TrimSpace(st.DigestSource) == "" {
+		return "", false
+	}
+	return st.DigestSource, true
+}
 
-
+// applyDigestRewrite 仅在代数仍是 gen 时写入模型摘要，避免旧结果盖掉更新的折叠。
+func (m *memoryStore) applyDigestRewrite(key string, gen uint64, digest string) bool {
+	digest = strings.TrimSpace(digest)
+	if digest == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.chats[key]
+	if st == nil || st.DigestGen != gen {
+		return false
+	}
+	st.Digest = capDigest(digest)
+	st.DigestSource = ""
+	m.saveLocked(key)
+	return true
+}
 
 // sessionDigest 返回该会话被折叠的更早对话摘要（可能为空）。
 func (m *memoryStore) sessionDigest(key string) string {
@@ -322,4 +365,14 @@ func (m *memoryStore) rewriteLastTurn(key, user, assistant string) {
 		}
 	}
 	m.saveLocked(key)
+}
+
+func (m *memoryStore) digestGen(key string) uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.chats[key]
+	if st == nil {
+		return 0
+	}
+	return st.DigestGen
 }

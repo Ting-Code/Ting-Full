@@ -48,6 +48,10 @@ func summarizeOneTurnAction(call toolCall, result string) string {
 		label = "长期记忆"
 	case toolNameRunCommand:
 		label = "本机命令"
+	case toolNameSkills:
+		label = "技能"
+	case toolNameSchedule:
+		label = "定时任务"
 	}
 	status := "已执行"
 	switch {

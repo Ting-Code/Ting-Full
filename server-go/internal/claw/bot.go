@@ -40,6 +40,7 @@ type Bot struct {
 	risks  *riskCache
 	docs   *docCache
 	sched  *scheduleStore
+	skills *skillStore
 	dedup  *deduper
 	sem    chan struct{}
 	// queueWaitFor 仅供测试缩短排队等待；0 表示使用默认值。
@@ -101,6 +102,12 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	}
 	b.sched = st
 	b.tools = append(b.tools, newSchedulePlugin(b))
+	sk, skErr := newSkillStore(cfg.DataDir)
+	if skErr != nil {
+		log.Warn("技能目录不可写，技能只放内存", "err", skErr.Error())
+	}
+	b.skills = sk
+	b.tools = append(b.tools, newSkillPlugin(b))
 	return b
 }
 
@@ -125,6 +132,13 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 			"\n（长期记忆只作参考。涉及能否读取、有没有权限这类说法时，以这次实际调用工具的结果为准。）"
 	} else {
 		sys += "\n\n当前用户还没有长期记忆。"
+	}
+	if b.skills != nil {
+		if cat := b.skills.CatalogText(userIDFromKey(key)); cat != "" {
+			sys += "\n\n" + cat
+		} else {
+			sys += "\n\n当前用户还没有保存的技能（做法）。用户要求把某套流程记成技能、列出或忘掉技能时，用 manage_skills。"
+		}
 	}
 	// G3.5：仅多步请求追加短计划提示，单步不规划。
 	if needsShortPlan(userText) {

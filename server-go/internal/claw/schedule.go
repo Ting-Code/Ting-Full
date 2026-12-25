@@ -475,6 +475,7 @@ type turnScope struct {
 	scheduled bool
 	mu        sync.Mutex
 	blocked   []string
+	delivered []deliveredFile
 }
 
 func (s *turnScope) addBlocked(what string) {

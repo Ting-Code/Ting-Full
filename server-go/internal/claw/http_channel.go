@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -98,6 +99,9 @@ func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *
 	})
 	sm.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
 		handleHTTPSchedules(w, r, cfg, bot)
+	})
+	sm.HandleFunc("GET /v1/files/{id}", func(w http.ResponseWriter, r *http.Request) {
+		handleHTTPOutboundFile(w, r, cfg, bot)
 	})
 
 	srv := &http.Server{
@@ -392,4 +396,39 @@ func handleHTTPSchedules(w http.ResponseWriter, r *http.Request, cfg Config, bot
 		}
 	}
 	writeHTTPJSON(w, http.StatusOK, out)
+}
+
+// handleHTTPOutboundFile 提供网页对话交回文件的下载。需 CLAW_HTTP_TOKEN；按 session_id 校验归属。
+func handleHTTPOutboundFile(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
+	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if sessionID == "" || !webSessionID(sessionID) {
+		http.Error(w, "bad session", http.StatusBadRequest)
+		return
+	}
+	meta, f, err := bot.openOutboundFile(sessionID, id)
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, _ := f.Read(head)
+	head = head[:n]
+	if _, err := f.Seek(0, 0); err != nil {
+		http.Error(w, "read failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", detectContentTypeForFile(meta.Name, head))
+	w.Header().Set("Content-Disposition", contentDispositionAttachment(meta.Name))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if meta.Size > 0 {
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", meta.Size))
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, io.LimitReader(f, maxDeliverFileBytes))
 }

@@ -50,4 +50,23 @@ export const agentApi = {
     ),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),
   schedules: () => http.get<AgentSchedulesResult>('/agent/schedules'),
+  /** 下载助理交回的文件；需已登录且有 agent:chat:use。返回 blob 供页面保存。 */
+  downloadFile: async (id: string): Promise<Blob> => {
+    const response = await fetch(`/api/agent/chat/files/${encodeURIComponent(id)}`, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    const ct = response.headers.get('content-type') ?? '';
+    if (!response.ok || ct.includes('application/json')) {
+      let msg = '下载失败';
+      try {
+        const body = (await response.json()) as { msg?: string };
+        if (body.msg) msg = body.msg;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(msg);
+    }
+    return response.blob();
+  },
 };

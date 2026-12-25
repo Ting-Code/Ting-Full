@@ -24,12 +24,12 @@ import (
 )
 
 type App struct {
-	Cfg      *config.Config
-	DB       *sql.DB
-	RDB      *redis.Client
-	Audit    *audit.Writer
-	Handler  http.Handler
-	cancel   context.CancelFunc
+	Cfg     *config.Config
+	DB      *sql.DB
+	RDB     *redis.Client
+	Audit   *audit.Writer
+	Handler http.Handler
+	cancel  context.CancelFunc
 }
 
 func New(ctx context.Context, cfg *config.Config) (*App, error) {
@@ -212,6 +212,13 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 	perm("POST /api/agent/chat", []string{"agent:chat:use"}, agents.Chat)
 	perm("GET /api/agent/chat", []string{"agent:chat:use"}, agents.History)
 	perm("GET /api/agent/schedules", []string{"agent:chat:use"}, agents.Schedules)
+
+	// 交回文件的下载：流式响应，不包 JSON。
+	mux.Handle("GET /api/agent/chat/files/{id}", httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := agents.DownloadFile(w, r); err != nil {
+			httpx.Fail(w, r, err)
+		}
+	}), g.Authenticate(false), security.Need("agent:chat:use")))
 
 	if spa := web.NewSPA(a.Cfg.StaticDir); spa != nil && web.Exists(a.Cfg.StaticDir) {
 		slog.Info("托管前端静态资源", "dir", a.Cfg.StaticDir)

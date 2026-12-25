@@ -311,3 +311,60 @@ func (s *Service) Schedules(_ http.ResponseWriter, r *http.Request) (any, error)
 	}
 	return schedulesResp{Schedules: items, Timezone: tz}, nil
 }
+
+// DownloadFile 把 claw 交回的文件流式转发给已登录且有 agent:chat:use 的用户。
+// 直接写响应体，不包 JSON；调用方须用原生 Handler，不要走 httpx.Handle。
+func (s *Service) DownloadFile(w http.ResponseWriter, r *http.Request) error {
+	if s == nil || s.base == "" {
+		return httpx.Biz("个人助理未配置")
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" || len(id) > 64 || strings.ContainsAny(id, "/\\.") {
+		return httpx.NotFound("文件不存在")
+	}
+	for _, c := range id {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return httpx.NotFound("文件不存在")
+		}
+	}
+	q := url.Values{}
+	q.Set("session_id", webSession(r))
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, s.base+"/v1/files/"+id+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	if s.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return httpx.Biz("个人助理暂时连不上，请稍后再试")
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		// 透传类型与下载头
+		if ct := resp.Header.Get("Content-Type"); ct != "" {
+			w.Header().Set("Content-Type", ct)
+		} else {
+			w.Header().Set("Content-Type", "application/octet-stream")
+		}
+		if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+			w.Header().Set("Content-Disposition", cd)
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if cl := resp.Header.Get("Content-Length"); cl != "" {
+			w.Header().Set("Content-Length", cl)
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, io.LimitReader(resp.Body, 8<<20+1024))
+		return nil
+	case http.StatusNotFound:
+		return httpx.NotFound("文件不存在或已过期")
+	case http.StatusUnauthorized:
+		return httpx.Biz("个人助理鉴权失败")
+	default:
+		return clawStatusErr(resp.StatusCode)
+	}
+}

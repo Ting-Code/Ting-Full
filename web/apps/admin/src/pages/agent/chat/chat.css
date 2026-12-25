@@ -387,3 +387,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.agent-md-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--agent-link, #1677ff);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.agent-md-file:hover {
+  opacity: 0.85;
+}

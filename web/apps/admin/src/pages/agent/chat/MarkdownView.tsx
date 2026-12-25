@@ -1,3 +1,4 @@
+import { agentApi } from '@app/shared';
 import { Fragment, type ReactNode } from 'react';
 import { parseMarkdown, type Block, type Inline } from './markdown';
 
@@ -20,6 +21,22 @@ function renderInline(nodes: Inline[], keyPrefix: string): ReactNode[] {
       case 'del':
         return <del key={key}>{renderInline(n.children, key)}</del>;
       case 'link':
+        if (n.href.startsWith('claw-file:')) {
+          const fileId = n.href.slice('claw-file:'.length);
+          return (
+            <a
+              key={key}
+              href="#"
+              className="agent-md-file"
+              onClick={(e) => {
+                e.preventDefault();
+                void downloadClawFile(fileId, inlineText(n.children));
+              }}
+            >
+              📎 {renderInline(n.children, key)}
+            </a>
+          );
+        }
         return (
           <a key={key} href={n.href} target="_blank" rel="noopener noreferrer">
             {renderInline(n.children, key)}
@@ -128,6 +145,43 @@ function renderBlocks(blocks: Block[], keyPrefix: string): ReactNode[] {
         return <hr key={key} className="agent-md-hr" />;
     }
   });
+}
+
+
+function inlineText(nodes: Inline[]): string {
+  return nodes
+    .map((n) => {
+      switch (n.type) {
+        case 'text':
+        case 'code':
+          return n.text;
+        case 'strong':
+        case 'em':
+        case 'del':
+        case 'link':
+          return inlineText(n.children);
+        default:
+          return '';
+      }
+    })
+    .join('');
+}
+
+async function downloadClawFile(id: string, name: string) {
+  try {
+    const blob = await agentApi.downloadFile(id);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : '下载失败';
+    window.alert(msg);
+  }
 }
 
 // MarkdownView 把助理回复按 Markdown 显示。只生成 React 元素，不使用 innerHTML。

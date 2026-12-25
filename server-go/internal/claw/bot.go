@@ -108,6 +108,7 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	}
 	b.skills = sk
 	b.tools = append(b.tools, newSkillPlugin(b))
+	b.tools = append(b.tools, newDeliverFilePlugin(b))
 	return b
 }
 
@@ -355,6 +356,12 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	}
 	if strings.TrimSpace(final) == "" {
 		final = replyModelEmpty
+	}
+	// 网页渠道：把本回合交回的文件附成可下载标记（历史只记文件名，不含内容）。
+	if scope := scopeFrom(ctx); scope != nil {
+		if delivered := scope.deliveredList(); len(delivered) > 0 && scope.msg.ChatType == webChatType {
+			final = appendDeliveredMarkers(final, delivered)
+		}
 	}
 	// 短期历史只存用户话与最终回复；附上本轮实际做了什么的短事实，方便追问，不贴 JSON/帮助原文。
 	stored := historyAssistantContent(final, msgs, notes)

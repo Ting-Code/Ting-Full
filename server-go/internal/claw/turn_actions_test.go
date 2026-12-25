@@ -77,3 +77,95 @@ func TestSummarizeConfirmIsPending(t *testing.T) {
 		t.Fatalf("notes=%#v", notes)
 	}
 }
+
+func longReplyForTest() string {
+	var b strings.Builder
+	b.WriteString("先说一下这次检查的背景。\n")
+	for i := 0; i < 40; i++ {
+		b.WriteString("这一段是中间的展开说明，讲了一些过程细节和背景铺垫，只是补充一些过程。\n")
+	}
+	b.WriteString("结论：本月合计 1280 元，约定下周一之前把表格发给你。")
+	return b.String()
+}
+
+func TestHistoryLongReplyKeepsEnding(t *testing.T) {
+	final := longReplyForTest()
+	if len([]rune(final)) <= 1000 {
+		t.Fatalf("fixture too short: %d", len([]rune(final)))
+	}
+	got := historyAssistantContent(final, nil, nil)
+	if !strings.Contains(got, "结论：本月合计 1280 元") || !strings.Contains(got, "约定下周一之前把表格发给你") {
+		t.Fatalf("ending lost: %q", got)
+	}
+	if !strings.Contains(got, "先说一下这次检查的背景") {
+		t.Fatalf("opening lost: %q", got)
+	}
+	if strings.Contains(got, "回复过长，已截断") {
+		t.Fatalf("still prefix-truncated: %q", got)
+	}
+	if len([]rune(got)) >= len([]rune(final)) {
+		t.Fatalf("long reply not distilled: %d vs %d", len([]rune(got)), len([]rune(final)))
+	}
+	for _, h := range []string{"目标：", "决定：", "事实：", "约束：", "未完成："} {
+		if strings.Contains(got, h) {
+			t.Fatalf("internal digest format %q in %q", h, got)
+		}
+	}
+}
+
+func TestHistoryLongReplyWithActionsKeepsEnding(t *testing.T) {
+	msgs := []chatMessage{
+		{
+			Role: "assistant",
+			ToolCalls: []toolCall{{
+				ID: "c1", Type: "function",
+				Function: toolCallFn{Name: toolNameRunLarkCLI, Arguments: "{\"args\":[\"docs\",\"+fetch\",\"--doc\",\"x\"]}"},
+			}},
+		},
+		{Role: "tool", ToolCallID: "c1", Content: "项目信息正文要点"},
+	}
+	final := longReplyForTest()
+	got := historyAssistantContent(final, msgs, nil)
+	if !strings.Contains(got, "约定下周一之前把表格发给你") {
+		t.Fatalf("ending lost: %q", got)
+	}
+	if !strings.Contains(got, "本轮实际做了") {
+		t.Fatalf("action note lost: %q", got)
+	}
+	shown := stripHistoryActionNote(got)
+	if strings.Contains(shown, "本轮实际做了") || !strings.Contains(shown, "约定下周一之前把表格发给你") {
+		t.Fatalf("display = %q", shown)
+	}
+	// 之后折叠进会话摘要时，能用到结尾的关键信息。
+	d := distillMessages([]chatMessage{{Role: "assistant", Content: got}})
+	if !strings.Contains(d, "1280") {
+		t.Fatalf("digest lost ending number: %q", d)
+	}
+}
+
+func TestHistoryShortReplyUnchanged(t *testing.T) {
+	final := "好的，已经记下来了。\n\n- 第一项\n- 第二项"
+	if got := historyAssistantContent(final, nil, nil); got != final {
+		t.Fatalf("short reply changed: %q", got)
+	}
+	mid := strings.Repeat("中", 1000)
+	if got := historyAssistantContent(mid, nil, nil); got != mid {
+		t.Fatalf("1000-rune reply changed")
+	}
+}
+
+func TestHistoryVeryLongReplyBoundedKeepsEnds(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("开头说明。")
+	for i := 0; i < 400; i++ {
+		b.WriteString("第 1 项数据说明。")
+	}
+	b.WriteString("最终结论是 42。")
+	got := historyReplyForStore(b.String())
+	if len([]rune(got)) > maxHistoryReplyRunes {
+		t.Fatalf("too long: %d", len([]rune(got)))
+	}
+	if !strings.Contains(got, "开头说明") || !strings.Contains(got, "最终结论是 42") {
+		t.Fatalf("ends lost: %q", got)
+	}
+}

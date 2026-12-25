@@ -43,6 +43,12 @@
   font-size: 13px;
   color: var(--ant-color-text-tertiary);
 }
+.agent-chat-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
 
 /* 消息区 */
 .agent-chat-list {

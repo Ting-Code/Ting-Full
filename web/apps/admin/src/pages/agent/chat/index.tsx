@@ -1,5 +1,5 @@
-import { ClockCircleOutlined, PaperClipOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
-import { agentApi, type AgentChatResult, type AgentScheduleItem } from '@app/shared';
+import { BookOutlined, ClockCircleOutlined, PaperClipOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { agentApi, type AgentChatResult, type AgentScheduleItem, type AgentSkillItem } from '@app/shared';
 import { App, Button, Drawer, Empty, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { MarkdownView } from './MarkdownView';
@@ -76,6 +76,10 @@ export default function AgentChatPage() {
   const [schedules, setSchedules] = useState<AgentScheduleItem[]>([]);
   const [scheduleLoading, setScheduleLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState('');
+  const [skillOpen, setSkillOpen] = useState(false);
+  const [skills, setSkills] = useState<AgentSkillItem[]>([]);
+  const [skillLoading, setSkillLoading] = useState(false);
+  const [skillError, setSkillError] = useState('');
 
   const loadSchedules = async () => {
     setScheduleLoading(true);
@@ -90,6 +94,19 @@ export default function AgentChatPage() {
     }
   };
 
+
+  const loadSkills = async () => {
+    setSkillLoading(true);
+    setSkillError("");
+    try {
+      const res = await agentApi.skills();
+      setSkills(res.skills ?? []);
+    } catch (error) {
+      setSkillError(error instanceof Error ? error.message : "读取技能失败");
+    } finally {
+      setSkillLoading(false);
+    }
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -217,6 +234,10 @@ export default function AgentChatPage() {
         .schedules()
         .then((r) => setSchedules(r.schedules ?? []))
         .catch(() => undefined);
+      void agentApi
+        .skills()
+        .then((r) => setSkills(r.skills ?? []))
+        .catch(() => undefined);
     } catch (error) {
       const msg = error instanceof Error ? error.message : '发送失败';
       message.error(msg);
@@ -237,15 +258,26 @@ export default function AgentChatPage() {
           <strong>Agent对话</strong>
           <span>Ting云bot</span>
         </div>
-        <Button
-          icon={<ClockCircleOutlined />}
-          onClick={() => {
-            setScheduleOpen(true);
-            void loadSchedules();
-          }}
-        >
-          定时任务
-        </Button>
+        <div className="agent-chat-header-actions">
+          <Button
+            icon={<BookOutlined />}
+            onClick={() => {
+              setSkillOpen(true);
+              void loadSkills();
+            }}
+          >
+            技能
+          </Button>
+          <Button
+            icon={<ClockCircleOutlined />}
+            onClick={() => {
+              setScheduleOpen(true);
+              void loadSchedules();
+            }}
+          >
+            定时任务
+          </Button>
+        </div>
       </div>
 
       <Drawer
@@ -282,6 +314,41 @@ export default function AgentChatPage() {
                   <span>{job.when}</span>
                   <span>下次执行：{job.nextRun}</span>
                 </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Drawer>
+
+
+      <Drawer
+        title="技能"
+        placement="right"
+        open={skillOpen}
+        onClose={() => setSkillOpen(false)}
+        extra={
+          <Button
+            type="text"
+            icon={<ReloadOutlined />}
+            loading={skillLoading}
+            onClick={() => void loadSkills()}
+            aria-label="刷新技能"
+          />
+        }
+      >
+        <div className="agent-chat-muted" style={{ marginBottom: 12 }}>
+          这里列出你已保存的技能（做法）。只显示名称和用途；完整步骤请在对话里让助理读取。要新建或删除，直接在对话里告诉助理。
+        </div>
+        {skillError ? (
+          <div className="agent-chat-muted">{skillError}</div>
+        ) : !skillLoading && skills.length === 0 ? (
+          <Empty description="还没有保存的技能" />
+        ) : (
+          <ul className="agent-schedule-list">
+            {skills.map((sk) => (
+              <li key={sk.name} className="agent-schedule-item">
+                <div className="agent-schedule-title">{sk.name}</div>
+                {sk.summary && <div className="agent-schedule-instruction">{sk.summary}</div>}
               </li>
             ))}
           </ul>
@@ -444,24 +511,36 @@ export default function AgentChatPage() {
               variant="borderless"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="发消息，或粘贴图片"
+              placeholder="发消息，或粘贴图片/文件"
               onPaste={(e) => {
                 const items = e.clipboardData?.items;
                 if (!items) {
                   return;
                 }
-                const files: File[] = [];
+                const pastedImages: File[] = [];
+                const pastedFiles: File[] = [];
                 for (const item of items) {
-                  if (item.kind === 'file' && item.type.startsWith('image/')) {
-                    const file = item.getAsFile();
-                    if (file) {
-                      files.push(file);
-                    }
+                  if (item.kind !== 'file') {
+                    continue;
+                  }
+                  const file = item.getAsFile();
+                  if (!file) {
+                    continue;
+                  }
+                  if (item.type.startsWith('image/') || imageTypes.has(file.type)) {
+                    pastedImages.push(file);
+                  } else {
+                    pastedFiles.push(file);
                   }
                 }
-                if (files.length > 0) {
+                if (pastedImages.length > 0 || pastedFiles.length > 0) {
                   e.preventDefault();
-                  void addImages(files);
+                  if (pastedImages.length > 0) {
+                    void addImages(pastedImages);
+                  }
+                  if (pastedFiles.length > 0) {
+                    void addFiles(pastedFiles);
+                  }
                 }
               }}
               autoSize={{ minRows: 1, maxRows: 8 }}

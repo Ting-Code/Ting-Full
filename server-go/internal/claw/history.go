@@ -30,6 +30,7 @@ type pendingAction struct {
 
 type chatState struct {
 	Messages  []chatMessage  `json:"messages"`
+	Digest    string         `json:"digest,omitempty"` // 被折叠的更早对话摘要，有长度上限
 	Pending   *pendingAction `json:"pending,omitempty"`
 	UpdatedAt time.Time      `json:"updated_at"`
 }
@@ -78,7 +79,9 @@ func newPersistentMemoryStore(dir string) (*memoryStore, error) {
 			continue
 		}
 		if len(rec.State.Messages) > maxHistoryMessages {
-			rec.State.Messages = rec.State.Messages[len(rec.State.Messages)-maxHistoryMessages:]
+			drop := len(rec.State.Messages) - maxHistoryMessages
+			rec.State.Digest = mergeDigest(rec.State.Digest, distillMessages(rec.State.Messages[:drop]))
+			rec.State.Messages = rec.State.Messages[drop:]
 		}
 		m.chats[rec.Key] = rec.State
 	}
@@ -166,7 +169,9 @@ func (m *memoryStore) append(key string, now time.Time, msgs ...chatMessage) {
 	}
 	st.Messages = append(st.Messages, msgs...)
 	if len(st.Messages) > maxHistoryMessages {
-		st.Messages = append([]chatMessage(nil), st.Messages[len(st.Messages)-maxHistoryMessages:]...)
+		drop := len(st.Messages) - maxHistoryMessages
+		st.Digest = mergeDigest(st.Digest, distillMessages(st.Messages[:drop]))
+		st.Messages = append([]chatMessage(nil), st.Messages[drop:]...)
 	}
 	st.UpdatedAt = now
 	m.saveLocked(key)
@@ -283,6 +288,17 @@ func mergePendingBatch(items []*pendingAction) *pendingAction {
 
 
 
+
+// sessionDigest 返回该会话被折叠的更早对话摘要（可能为空）。
+func (m *memoryStore) sessionDigest(key string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := m.chats[key]
+	if st == nil {
+		return ""
+	}
+	return st.Digest
+}
 
 // rewriteLastTurn 替换会话最后一条用户消息和最后一条助手消息的内容。
 func (m *memoryStore) rewriteLastTurn(key, user, assistant string) {

@@ -312,6 +312,63 @@ func (s *Service) Schedules(_ http.ResponseWriter, r *http.Request) (any, error)
 	return schedulesResp{Schedules: items, Timezone: tz}, nil
 }
 
+
+type skillItem struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+}
+
+type skillsResp struct {
+	Skills []skillItem `json:"skills"`
+}
+
+type clawSkillItem struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+}
+
+type clawSkillsResp struct {
+	Skills []clawSkillItem `json:"skills"`
+}
+
+// Skills 只读返回当前登录用户保存的技能名称与用途（不含步骤）。
+// 会话固定为 web:<当前用户ID>；claw 的令牌只在服务器之间使用。
+func (s *Service) Skills(_ http.ResponseWriter, r *http.Request) (any, error) {
+	if s == nil || s.base == "" {
+		return nil, httpx.Biz("个人助理未配置")
+	}
+	q := url.Values{}
+	q.Set("session_id", webSession(r))
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodGet, s.base+"/v1/skills?"+q.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	if s.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, httpx.Biz("个人助理暂时连不上，请稍后再试")
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, httpx.Biz("个人助理响应读取失败")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, clawStatusErr(resp.StatusCode)
+	}
+	var out clawSkillsResp
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, httpx.Biz("个人助理响应格式异常")
+	}
+	items := make([]skillItem, 0, len(out.Skills))
+	for _, it := range out.Skills {
+		items = append(items, skillItem{Name: it.Name, Summary: it.Summary})
+	}
+	return skillsResp{Skills: items}, nil
+}
 // DownloadFile 把 claw 交回的文件流式转发给已登录且有 agent:chat:use 的用户。
 // 直接写响应体，不包 JSON；调用方须用原生 Handler，不要走 httpx.Handle。
 func (s *Service) DownloadFile(w http.ResponseWriter, r *http.Request) error {

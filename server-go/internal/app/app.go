@@ -212,6 +212,7 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 	perm("POST /api/agent/chat", []string{"agent:chat:use"}, agents.Chat)
 	perm("GET /api/agent/chat", []string{"agent:chat:use"}, agents.History)
 	perm("GET /api/agent/schedules", []string{"agent:chat:use"}, agents.Schedules)
+	perm("GET /api/agent/skills", []string{"agent:chat:use"}, agents.Skills)
 
 	// 交回文件的下载：流式响应，不包 JSON。
 	mux.Handle("GET /api/agent/chat/files/{id}", httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

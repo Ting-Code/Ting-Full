@@ -100,6 +100,9 @@ func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *
 	sm.HandleFunc("GET /v1/schedules", func(w http.ResponseWriter, r *http.Request) {
 		handleHTTPSchedules(w, r, cfg, bot)
 	})
+	sm.HandleFunc("GET /v1/skills", func(w http.ResponseWriter, r *http.Request) {
+		handleHTTPSkills(w, r, cfg, bot)
+	})
 	sm.HandleFunc("GET /v1/files/{id}", func(w http.ResponseWriter, r *http.Request) {
 		handleHTTPOutboundFile(w, r, cfg, bot)
 	})
@@ -398,6 +401,40 @@ func handleHTTPSchedules(w http.ResponseWriter, r *http.Request, cfg Config, bot
 	writeHTTPJSON(w, http.StatusOK, out)
 }
 
+
+// handleHTTPSkills 只读返回当前网页用户保存的技能名称与用途（不含步骤全文）。
+// 只接受 web:<用户ID> 会话；不触发模型，也不改动技能。
+func handleHTTPSkills(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
+	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+	if !webSessionID(sessionID) {
+		http.Error(w, "bad session", http.StatusBadRequest)
+		return
+	}
+	userID := cfg.OwnerOpenID
+	if userID == "" {
+		userID = "web:local"
+	}
+	out := httpSkillsResponse{Skills: []httpSkillItem{}}
+	if bot != nil && bot.skills != nil {
+		for _, sk := range bot.skills.List(userID) {
+			out.Skills = append(out.Skills, httpSkillItem{Name: sk.Name, Summary: sk.Summary})
+		}
+	}
+	writeHTTPJSON(w, http.StatusOK, out)
+}
+
+type httpSkillItem struct {
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+}
+
+type httpSkillsResponse struct {
+	Skills []httpSkillItem `json:"skills"`
+}
 // handleHTTPOutboundFile 提供网页对话交回文件的下载。需 CLAW_HTTP_TOKEN；按 session_id 校验归属。
 func handleHTTPOutboundFile(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
 	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {

@@ -31,6 +31,16 @@ export type AgentSchedulesResult = {
   timezone: string;
 };
 
+export type AgentSkillItem = {
+  name: string;
+  /** 一句用途说明，不含步骤全文 */
+  summary: string;
+};
+
+export type AgentSkillsResult = {
+  skills: AgentSkillItem[];
+};
+
 export type AgentChatFile = {
   name: string;
   /** data URL 或纯 base64 */
@@ -50,6 +60,7 @@ export const agentApi = {
     ),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),
   schedules: () => http.get<AgentSchedulesResult>('/agent/schedules'),
+  skills: () => http.get<AgentSkillsResult>('/agent/skills'),
   /** 下载助理交回的文件；需已登录且有 agent:chat:use。返回 blob 供页面保存。 */
   downloadFile: async (id: string): Promise<Blob> => {
     const response = await fetch(`/api/agent/chat/files/${encodeURIComponent(id)}`, {

@@ -1,4 +1,4 @@
-import { BookOutlined, ClockCircleOutlined, PaperClipOutlined, PictureOutlined, ReloadOutlined, SendOutlined } from '@ant-design/icons';
+import { BookOutlined, ClockCircleOutlined, PaperClipOutlined, PictureOutlined, ReloadOutlined, SendOutlined, StopOutlined } from '@ant-design/icons';
 import { agentApi, type AgentChatResult, type AgentScheduleItem, type AgentSkillItem } from '@app/shared';
 import { App, Button, Drawer, Empty, Input } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -69,6 +69,7 @@ export default function AgentChatPage() {
   const docRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -227,11 +228,14 @@ export default function AgentChatPage() {
     }
     setSending(true);
     setPendingConfirm(false);
+    const ac = new AbortController();
+    abortRef.current = ac;
     try {
       const res: AgentChatResult = await agentApi.chat(
         content,
         attached.length > 0 ? attached : undefined,
         attachedFiles.length > 0 ? attachedFiles.map((f) => ({ name: f.name, data: f.data })) : undefined,
+        { signal: ac.signal },
       );
       setItems((prev) => [
         ...prev,
@@ -252,21 +256,35 @@ export default function AgentChatPage() {
         .then((r) => setSkills(r.skills ?? []))
         .catch(() => undefined);
     } catch (error) {
-      const msg = error instanceof Error ? error.message : '发送失败';
-      message.error(msg);
-      setItems((prev) => [
-        ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: `出错了：${msg}` },
-      ]);
-      // 发送失败时恢复输入和附件，避免用户重写。
-      if (!keepDraft) {
-        setText(prevText);
-        setImages(prevImages);
-        setFiles(prevFiles);
+      if (ac.signal.aborted) {
+        setItems((prev) => [
+          ...prev,
+          { id: `a-${Date.now()}`, role: 'assistant', text: '已停止生成。' },
+        ]);
+      } else {
+        const msg = error instanceof Error ? error.message : '发送失败';
+        message.error(msg);
+        setItems((prev) => [
+          ...prev,
+          { id: `a-${Date.now()}`, role: 'assistant', text: `出错了：${msg}` },
+        ]);
+        // 发送失败时恢复输入和附件，避免用户重写。
+        if (!keepDraft) {
+          setText(prevText);
+          setImages(prevImages);
+          setFiles(prevFiles);
+        }
       }
     } finally {
+      if (abortRef.current === ac) {
+        abortRef.current = null;
+      }
       setSending(false);
     }
+  }
+
+  function stopGenerating() {
+    abortRef.current?.abort();
   }
 
 
@@ -576,15 +594,26 @@ export default function AgentChatPage() {
                 }
               }}
             />
-            <Button
-              type="primary"
-              shape="circle"
-              icon={<SendOutlined />}
-              loading={sending}
-              disabled={loadingHistory || (!text.trim() && images.length === 0 && files.length === 0)}
-              onClick={() => void send(text)}
-              aria-label="发送"
-            />
+            {sending ? (
+              <Button
+                type="primary"
+                danger
+                shape="circle"
+                icon={<StopOutlined />}
+                onClick={stopGenerating}
+                aria-label="停止"
+                title="停止生成"
+              />
+            ) : (
+              <Button
+                type="primary"
+                shape="circle"
+                icon={<SendOutlined />}
+                disabled={loadingHistory || (!text.trim() && images.length === 0 && files.length === 0)}
+                onClick={() => void send(text)}
+                aria-label="发送"
+              />
+            )}
           </div>
         </div>
       </div>

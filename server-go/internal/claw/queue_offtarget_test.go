@@ -191,3 +191,66 @@ func TestQueuedConfirmRunsAfterPendingRegistered(t *testing.T) {
 		t.Fatalf("expected one execution, got %#v", cli.calls)
 	}
 }
+
+func TestDifferentSessionsCanRunInParallel(t *testing.T) {
+	entered := make(chan string, 2)
+	release := make(chan struct{})
+	model := &sessionBlockModel{entered: entered, release: release}
+	reply := &recordingReply{}
+	bot := New(context.Background(), Config{OwnerOpenID: "ou_owner", ModelTimeout: 5 * time.Second}, discardLog(), model, reply)
+	bot.queueWaitFor = time.Second
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		bot.Accept(Message{UserID: "ou_owner", SessionID: "oc_one", MessageID: "om_p1", ChatType: "group", Text: "会话一", Kind: KindOK})
+	}()
+	go func() {
+		defer wg.Done()
+		bot.Accept(Message{UserID: "ou_owner", SessionID: "oc_two", MessageID: "om_p2", ChatType: "group", Text: "会话二", Kind: KindOK})
+	}()
+
+	got := map[string]bool{}
+	deadline := time.After(2 * time.Second)
+	for len(got) < 2 {
+		select {
+		case id := <-entered:
+			got[id] = true
+		case <-deadline:
+			t.Fatalf("expected two sessions in model concurrently, got %#v", got)
+		}
+	}
+	close(release)
+	wg.Wait()
+}
+
+type sessionBlockModel struct {
+	entered chan string
+	release <-chan struct{}
+	mu      sync.Mutex
+	n       int
+}
+
+func (m *sessionBlockModel) Complete(ctx context.Context, msgs []chatMessage, _ []toolDef) (turnResult, error) {
+	m.mu.Lock()
+	m.n++
+	m.mu.Unlock()
+	label := "unknown"
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" && strings.TrimSpace(msgs[i].Content) != "" {
+			label = strings.TrimSpace(msgs[i].Content)
+			break
+		}
+	}
+	select {
+	case m.entered <- label:
+	default:
+	}
+	select {
+	case <-m.release:
+	case <-ctx.Done():
+		return turnResult{}, ctx.Err()
+	}
+	return turnResult{Content: "ok-" + label}, nil
+}

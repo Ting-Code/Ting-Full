@@ -603,18 +603,15 @@ func (b *Bot) runScheduledJob(job scheduleJob) {
 			b.sched.finishDue(job.ID, time.Now(), ok)
 		}
 	}()
-	// 与普通对话共用同一个回合锁，避免同时改同一会话。
-	select {
-	case b.sem <- struct{}{}:
-	case <-b.base.Done():
+	// 与普通对话共用会话锁和全局并发上限，避免同时改同一会话。
+	jobMsg := Message{UserID: job.UserID, SessionID: job.SessionID, MessageID: job.MessageID, ChatType: job.ChatType}
+	if !b.acquireTurnBlock(jobMsg) {
 		return
 	}
-	defer func() { <-b.sem }()
+	defer b.releaseTurn(jobMsg)
 
 	started := time.Now()
-	scope := &turnScope{scheduled: true, msg: Message{
-		UserID: job.UserID, SessionID: job.SessionID, MessageID: job.MessageID, ChatType: job.ChatType,
-	}}
+	scope := &turnScope{scheduled: true, msg: jobMsg}
 	timeout := b.cfg.ModelTimeout
 	if timeout <= 0 {
 		timeout = defaultModelTimeout

@@ -218,7 +218,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 	wait := mux.register(messageID)
 	defer mux.unregister(messageID)
 
-	bot.Accept(Message{
+	msg := Message{
 		UserID:    userID,
 		SessionID: sessionID,
 		MessageID: messageID,
@@ -227,20 +227,31 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		Kind:      KindOK,
 		Images:    images,
 		Files:     files,
-	})
+	}
+	// Accept 放到后台跑，这样客户端断开时能立刻取消回合，而不是卡到模型结束。
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		bot.Accept(msg)
+	}()
 
 	timeout := cfg.ModelTimeout + 30*time.Second
 	if timeout < 60*time.Second {
 		timeout = 60 * time.Second
 	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
 	var reply string
 	select {
 	case reply = <-wait:
-	case <-time.After(timeout):
+		<-done
+	case <-timer.C:
+		bot.CancelTurn(messageID)
 		log.Warn("本机对话接口等待回复超时", "message_id", messageID)
 		http.Error(w, "timeout", http.StatusGatewayTimeout)
 		return
 	case <-r.Context().Done():
+		bot.CancelTurn(messageID)
 		http.Error(w, "canceled", http.StatusRequestTimeout)
 		return
 	}

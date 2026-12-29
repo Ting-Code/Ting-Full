@@ -36,8 +36,8 @@ func (b *Bot) Accept(msg Message) {
 		return
 	}
 
-	// 同一时间只处理一条消息；后来的消息排队等待，而不是马上回复「忙」。
-	// 等待有上限，超时仍回复原来的忙提示。等待发生在渠道各自的 goroutine / HTTP 请求里，不阻塞飞书事件回调。
+	// 同一会话串行；不同会话最多并行 maxConcurrentTurns 条。后来的消息排队等待，超时仍回复「忙」。
+	// 等待发生在渠道各自的 goroutine / HTTP 请求里，不阻塞飞书事件回调。
 	if !b.acquireTurn(msg) {
 		if b.base.Err() != nil {
 			return
@@ -46,10 +46,14 @@ func (b *Bot) Accept(msg Message) {
 		b.send(msg, replyBusy)
 		return
 	}
-	defer func() { <-b.sem }()
+	defer b.releaseTurn(msg)
 
 	ctx, cancel := context.WithTimeout(b.base, b.cfg.ModelTimeout)
 	defer cancel()
+	if msg.MessageID != "" {
+		b.turnCancel.Store(msg.MessageID, cancel)
+		defer b.turnCancel.Delete(msg.MessageID)
+	}
 	ctx = context.WithValue(ctx, turnScopeKey{}, &turnScope{msg: msg})
 
 	key := memoryKey(msg.UserID, msg.SessionID)
@@ -79,7 +83,7 @@ func (b *Bot) Accept(msg Message) {
 	started := time.Now()
 	answer, err := b.runTurn(ctx, key, msg.Text, now, msg.Images, msg.Files)
 	if err != nil {
-		if b.base.Err() != nil {
+		if b.base.Err() != nil || ctx.Err() != nil {
 			b.log.Info("已停止，放弃回复", "message_id", msg.MessageID)
 			return
 		}
@@ -348,22 +352,95 @@ func (b *Bot) queueWait() time.Duration {
 	return w
 }
 
-// acquireTurn 取得处理权；已被占用时最多等待 queueWait。
+// maxConcurrentTurns 是不同会话同时处理的上限。同一会话始终串行。
+const maxConcurrentTurns = 2
+
+func (b *Bot) sessionTurnCh(key string) chan struct{} {
+	if v, ok := b.sessionSem.Load(key); ok {
+		return v.(chan struct{})
+	}
+	ch := make(chan struct{}, 1)
+	if actual, loaded := b.sessionSem.LoadOrStore(key, ch); loaded {
+		return actual.(chan struct{})
+	}
+	return ch
+}
+
+// acquireTurn 取得处理权；同一会话或全局已满时最多等待 queueWait。
 func (b *Bot) acquireTurn(msg Message) bool {
+	return b.acquireTurnFor(msg, b.queueWait())
+}
+
+// acquireTurnBlock 供定时任务使用：一直等到有空位或进程停止。
+func (b *Bot) acquireTurnBlock(msg Message) bool {
+	return b.acquireTurnFor(msg, 0)
+}
+
+func (b *Bot) acquireTurnFor(msg Message, wait time.Duration) bool {
+	key := memoryKey(msg.UserID, msg.SessionID)
+	session := b.sessionTurnCh(key)
+
+	var timer *time.Timer
+	var timerC <-chan time.Time
+	if wait > 0 {
+		timer = time.NewTimer(wait)
+		defer timer.Stop()
+		timerC = timer.C
+	}
+
+	// 先占会话锁，保证同一会话的确认与历史不会交错。
+	select {
+	case session <- struct{}{}:
+	default:
+		b.log.Info("同一会话上一条还在处理，排队等待", "message_id", msg.MessageID)
+		select {
+		case session <- struct{}{}:
+		case <-timerC:
+			return false
+		case <-b.base.Done():
+			return false
+		}
+	}
+
 	select {
 	case b.sem <- struct{}{}:
 		return true
 	default:
 	}
-	b.log.Info("上一条还在处理，排队等待", "message_id", msg.MessageID)
-	timer := time.NewTimer(b.queueWait())
-	defer timer.Stop()
+	b.log.Info("其它会话还在处理，排队等待", "message_id", msg.MessageID)
 	select {
 	case b.sem <- struct{}{}:
 		return true
-	case <-timer.C:
+	case <-timerC:
+		<-session
 		return false
 	case <-b.base.Done():
+		<-session
 		return false
+	}
+}
+
+func (b *Bot) releaseTurn(msg Message) {
+	key := memoryKey(msg.UserID, msg.SessionID)
+	session := b.sessionTurnCh(key)
+	select {
+	case <-b.sem:
+	default:
+	}
+	select {
+	case <-session:
+	default:
+	}
+}
+
+// CancelTurn 取消正在处理的指定消息回合（例如网页客户端断开）。
+func (b *Bot) CancelTurn(messageID string) {
+	if messageID == "" || b == nil {
+		return
+	}
+	if v, ok := b.turnCancel.Load(messageID); ok {
+		if cancel, ok := v.(context.CancelFunc); ok && cancel != nil {
+			cancel()
+		}
 	}
 }

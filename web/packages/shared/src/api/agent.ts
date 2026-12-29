@@ -52,7 +52,7 @@ export type AgentChatFile = {
 };
 
 export const agentApi = {
-  chat: (text: string, images?: string[], files?: AgentChatFile[]) =>
+  chat: (text: string, images?: string[], files?: AgentChatFile[], opts?: { signal?: AbortSignal }) =>
     http.post<AgentChatResult>(
       '/agent/chat',
       {
@@ -60,7 +60,7 @@ export const agentApi = {
         ...(images && images.length > 0 ? { images } : {}),
         ...(files && files.length > 0 ? { files } : {}),
       },
-      { timeout: 180_000 },
+      { timeout: 180_000, signal: opts?.signal },
     ),
   history: () => http.get<AgentHistoryResult>('/agent/chat'),
   schedules: () => http.get<AgentSchedulesResult>('/agent/schedules'),

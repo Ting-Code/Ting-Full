@@ -463,11 +463,129 @@ func keepEnds(s string, max int) string {
 	return string(rs[:head]) + "…" + string(rs[len(rs)-tail:])
 }
 
+// capSource 限制交给后台模型的折叠材料长度。
+// 超长时按句子蒸馏：保留开头、结尾和带数字/决定/约束/表格等关键句，而不是只留首尾各一半。
 func capSource(s string) string {
 	if utf8.RuneCountInString(s) <= maxDigestSourceRunes {
 		return s
 	}
-	return keepEnds(s, maxDigestSourceRunes)
+	return distillSource(s, maxDigestSourceRunes)
+}
+
+// distillSource 把超长材料压到 max 字以内，尽量保留关键信息。
+func distillSource(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if max <= 0 || utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	type piece struct {
+		text    string
+		line    int
+		salient bool
+		edge    bool
+	}
+	var pieces []piece
+	for li, line := range lines {
+		for _, sent := range splitDigestSentences(line) {
+			pieces = append(pieces, piece{
+				text:    sent,
+				line:    li,
+				salient: digestSentenceSalient(sent) || historySentenceConcludes(sent) || isDigestSourceLabel(sent),
+			})
+		}
+	}
+	if len(pieces) == 0 {
+		return keepEnds(s, max)
+	}
+	keep := make([]bool, len(pieces))
+	keep[0] = true
+	for i := len(pieces) - 3; i < len(pieces); i++ {
+		if i >= 0 {
+			keep[i] = true
+		}
+	}
+	for i := range pieces {
+		if pieces[i].salient {
+			keep[i] = true
+		}
+		if i == 0 || i >= len(pieces)-3 {
+			pieces[i].edge = true
+		}
+	}
+	render := func() string {
+		var b strings.Builder
+		prevLine := -1
+		gap := false
+		for i, p := range pieces {
+			if !keep[i] {
+				gap = true
+				continue
+			}
+			if b.Len() > 0 {
+				switch {
+				case gap:
+					b.WriteString("\n……\n")
+				case p.line != prevLine:
+					b.WriteByte('\n')
+				}
+			}
+			b.WriteString(p.text)
+			prevLine = p.line
+			gap = false
+		}
+		return strings.TrimSpace(b.String())
+	}
+	out := render()
+	if utf8.RuneCountInString(out) <= max {
+		return out
+	}
+	for i := range pieces {
+		if keep[i] && !pieces[i].salient && !pieces[i].edge {
+			keep[i] = false
+		}
+	}
+	out = render()
+	if utf8.RuneCountInString(out) <= max {
+		return out
+	}
+	left, right := 1, len(pieces)-2
+	for utf8.RuneCountInString(out) > max && left <= right {
+		mid := (left + right) / 2
+		dropped := false
+		for d := 0; d < len(pieces) && !dropped; d++ {
+			for _, idx := range []int{mid + d, mid - d} {
+				if idx < 1 || idx > len(pieces)-2 || idx >= len(pieces)-3 || !keep[idx] {
+					continue
+				}
+				keep[idx] = false
+				dropped = true
+				break
+			}
+		}
+		if !dropped {
+			break
+		}
+		out = render()
+		left++
+	}
+	if utf8.RuneCountInString(out) <= max {
+		return out
+	}
+	return keepEnds(out, max)
+}
+
+// isDigestSourceLabel 保留折叠材料的栏目标题，不把每条「用户：… / 助理：…」都当成必须留下的句子。
+func isDigestSourceLabel(s string) bool {
+	t := strings.TrimSpace(s)
+	switch t {
+	case "已有摘要：", "已有摘要:", "新折叠的对话：", "新折叠的对话:":
+		return true
+	}
+	if _, ok := digestHeader(t); ok {
+		return true
+	}
+	return false
 }
 
 // acceptModelDigest 检查后台模型摘要是否可用，并做脱敏和长度限制。

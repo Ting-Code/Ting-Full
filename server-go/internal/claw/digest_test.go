@@ -354,3 +354,32 @@ func TestDigestOmitsFilePaths(t *testing.T) {
 		t.Fatalf("date or number lost: %q", got)
 	}
 }
+
+
+func TestCapSourceKeepsSalientMiddle(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("已有摘要：\n目标：整理十二月账本\n")
+	b.WriteString("新折叠的对话：\n")
+	b.WriteString("用户：开头先说要核对账本。\n")
+	for i := 0; i < 200; i++ {
+		b.WriteString("助理：中间铺垫文字没有信息量，只是占篇幅。\n")
+	}
+	b.WriteString("助理：中间关键事实是合计支出 356 元，并决定按共同餐饮记录。\n")
+	for i := 0; i < 200; i++ {
+		b.WriteString("助理：继续无关铺垫。\n")
+	}
+	b.WriteString("用户：最后还没核对电费。\n")
+	src := b.String()
+	if utf8.RuneCountInString(src) <= maxDigestSourceRunes {
+		t.Fatalf("fixture too short: %d", utf8.RuneCountInString(src))
+	}
+	got := capSource(src)
+	if utf8.RuneCountInString(got) > maxDigestSourceRunes {
+		t.Fatalf("still too long: %d", utf8.RuneCountInString(got))
+	}
+	for _, want := range []string{"356", "共同餐饮", "还没核对电费"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("salient %q lost: %q", want, got)
+		}
+	}
+}

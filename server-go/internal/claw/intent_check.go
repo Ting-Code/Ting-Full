@@ -22,7 +22,8 @@ const intentCheckPrompt = "你刚才直接发起了工具调用，但没有说�
 const intentCheckMinRemaining = 15 * time.Second
 
 // showsIntentDigest 判断工具调用同一步的正文是否已经体现对需求的理解。
-func showsIntentDigest(content string) bool {
+// 除固定措辞外，也接受复述用户请求要点的说明（用字重叠判断），避免只能靠关键词。
+func showsIntentDigest(content, userText string) bool {
 	t := strings.TrimSpace(content)
 	if leakedToolCallText(t) {
 		t = strings.TrimSpace(stripToolMarkup(t))
@@ -33,12 +34,31 @@ func showsIntentDigest(content string) bool {
 	for _, cue := range []string{
 		"想要", "想看", "想查", "想知道", "想了解", "希望", "需求", "目的", "目标",
 		"你是想", "你想", "用户想", "意思是", "是为了", "为了", "以便", "需要的是", "要的是", "怎样才算",
+		"我理解", "先确认", "你是要", "你要的是", "先弄清", "先搞清", "对应的是",
 	} {
 		if strings.Contains(t, cue) {
 			return true
 		}
 	}
-	return false
+	// 无套话时：正文够长，且与用户请求有足够实义重叠，也算已经理解。
+	if utf8.RuneCountInString(t) < 12 {
+		return false
+	}
+	grams := requestGrams(userText)
+	if len(grams) == 0 {
+		return false
+	}
+	hit := gramOverlap(t, grams)
+	need := 2
+	if len(grams) >= 4 {
+		need = (len(grams) + 1) / 2
+		if need > 4 {
+			need = 4
+		}
+	} else if len(grams) == 1 {
+		need = 1
+	}
+	return hit >= need
 }
 
 func intentCheckTimeOK(ctx context.Context) bool {
@@ -92,7 +112,7 @@ func looksLikeIntentNoteOnly(text string) bool {
 // checkIntentBeforeTools 在第一步直接调用工具且未体现理解时，给模型一次说明机会。
 // 返回：要执行的调用、是否改为直接用文字回复、文字回复内容。
 func (b *Bot) checkIntentBeforeTools(ctx context.Context, msgs []chatMessage, tools []toolDef, userText string, turn turnResult) (turnResult, bool) {
-	if len(turn.ToolCalls) == 0 || len(tools) == 0 || !needsIntentDigest(userText) || simpleDirectRequest(userText) || showsIntentDigest(turn.Content) {
+	if len(turn.ToolCalls) == 0 || len(tools) == 0 || !needsIntentDigest(userText) || simpleDirectRequest(userText) || showsIntentDigest(turn.Content, userText) {
 		return turn, false
 	}
 	if !intentCheckTimeOK(ctx) {

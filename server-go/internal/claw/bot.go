@@ -42,7 +42,11 @@ type Bot struct {
 	sched  *scheduleStore
 	skills *skillStore
 	dedup  *deduper
-	sem    chan struct{}
+	sem    chan struct{} // 全局并发上限，避免小机器上同时跑太多模型/命令
+	// sessionSem 同一会话串行，避免确认与历史交错；不同会话可并行（仍受 sem 限制）。
+	sessionSem sync.Map // memoryKey -> chan struct{}（容量 1）
+	// turnCancel 按 messageID 登记当前回合的 cancel，供网页断开时停止。
+	turnCancel sync.Map // messageID -> context.CancelFunc
 	// queueWaitFor 仅供测试缩短排队等待；0 表示使用默认值。
 	queueWaitFor time.Duration
 	base         context.Context
@@ -92,7 +96,7 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 		long:   long,
 		risks:  newRiskCache(),
 		dedup:  newDeduper(10 * time.Minute),
-		sem:    make(chan struct{}, 1),
+		sem:    make(chan struct{}, maxConcurrentTurns),
 		base:   base,
 	}
 	b.registerDefaultTools(cli)

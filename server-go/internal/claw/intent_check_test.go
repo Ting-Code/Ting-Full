@@ -116,13 +116,21 @@ func TestIntentCheckKeepsWriteConfirm(t *testing.T) {
 }
 
 func TestShowsIntentDigest(t *testing.T) {
+	user := "帮我查一下记账表里十二月的支出"
 	for _, s := range []string{"", "好的", "我先搜索一下相关页面"} {
-		if showsIntentDigest(s) {
+		if showsIntentDigest(s, user) {
 			t.Errorf("%q should not count as digested", s)
 		}
 	}
-	if !showsIntentDigest("你想看记账表，我先搜索。") {
+	if !showsIntentDigest("你想看记账表，我先搜索。", user) {
 		t.Error("intent statement should count")
+	}
+	// 没有套话，但复述了请求要点，也应算已理解。
+	if !showsIntentDigest("先找十二月记账表，再看支出明细。", user) {
+		t.Error("restatement with request grams should count")
+	}
+	if showsIntentDigest("先看看天气和新闻摘要。", user) {
+		t.Error("unrelated restatement should not count")
 	}
 }
 

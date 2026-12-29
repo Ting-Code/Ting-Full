@@ -210,6 +210,12 @@ func (a *App) routes(mux *http.ServeMux, g *security.Guard, authSvc *auth.Servic
 
 	// —— agent（转发到独立 claw 进程）——
 	perm("POST /api/agent/chat", []string{"agent:chat:use"}, agents.Chat)
+	// 流式对话：SSE 响应，不包 JSON。
+	mux.Handle("POST /api/agent/chat/stream", httpx.Chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := agents.ChatStream(w, r); err != nil {
+			httpx.Fail(w, r, err)
+		}
+	}), g.Authenticate(false), security.Need("agent:chat:use")))
 	perm("GET /api/agent/chat", []string{"agent:chat:use"}, agents.History)
 	perm("GET /api/agent/schedules", []string{"agent:chat:use"}, agents.Schedules)
 	perm("GET /api/agent/skills", []string{"agent:chat:use"}, agents.Skills)

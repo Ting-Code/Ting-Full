@@ -1,5 +1,5 @@
 export * from './types';
-export { http, ApiError, onUnauthorized } from './http';
+export { http, ApiError, onUnauthorized, notifyUnauthorized } from './http';
 export { authApi } from './api/auth';
 export * from './api/system';
 export * from './api/monitor';

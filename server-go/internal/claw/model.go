@@ -83,6 +83,7 @@ func loopback(host string) bool {
 }
 
 type chatRequest struct {
+	Stream     bool          `json:"stream,omitempty"`
 	Model      string        `json:"model"`
 	Messages   []chatMessage `json:"messages"`
 	MaxTokens  int           `json:"max_tokens,omitempty"`
@@ -173,6 +174,12 @@ func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []to
 			case <-time.After(400 * time.Millisecond):
 			}
 		}
+		if attempt > 0 {
+			if sink := streamSinkFrom(ctx); sink != nil {
+				// 上一次已经推出去的半截内容作废，避免重试后重复显示。
+				sink.Reset()
+			}
+		}
 		out, err := m.completeOnce(ctx, messages, tools)
 		if err == nil {
 			// 输出因长度截断且没有工具调用时，再续写一次，避免用户只看到半截。
@@ -212,10 +219,12 @@ func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools 
 	if len(messages) == 0 {
 		return turnResult{}, errors.New("消息为空")
 	}
+	sink := streamSinkFrom(ctx)
 	reqBody := chatRequest{
 		Model:     m.cfg.ModelName,
 		Messages:  messages,
 		MaxTokens: m.cfg.ModelMaxTokens,
+		Stream:    sink != nil,
 	}
 	if len(tools) > 0 {
 		reqBody.Tools = tools
@@ -231,7 +240,11 @@ func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools 
 	}
 	req.Header.Set("Authorization", "Bearer "+m.cfg.ModelAPIKey)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
+	if sink != nil {
+		req.Header.Set("Accept", "text/event-stream")
+	} else {
+		req.Header.Set("Accept", "application/json")
+	}
 
 	resp, err := m.client.Do(req)
 	if err != nil {
@@ -241,6 +254,10 @@ func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools 
 		return turnResult{}, errors.New("模型请求失败")
 	}
 	defer resp.Body.Close()
+	if sink != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+		strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		return readModelStream(resp.Body, sink)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20+1))
 	if err != nil {
 		return turnResult{}, errors.New("模型响应读取失败")

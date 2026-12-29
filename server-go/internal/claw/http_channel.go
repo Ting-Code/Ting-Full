@@ -142,10 +142,53 @@ func serveHTTP(ctx context.Context, cfg Config, bot *Bot, mux *muxReplier, log *
 	}
 }
 
+func wantsHTTPStream(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+}
+
+// sseWriter 按 Server-Sent Events 格式逐条写出并立即刷新。
+type sseWriter struct {
+	w  http.ResponseWriter
+	rc *http.ResponseController
+	mu sync.Mutex
+}
+
+func startSSE(w http.ResponseWriter) *sseWriter {
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	s := &sseWriter{w: w, rc: http.NewResponseController(w)}
+	_ = s.rc.Flush()
+	return s
+}
+
+func (s *sseWriter) event(name string, v any) bool {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := fmt.Fprintf(s.w, "event: %s\ndata: %s\n\n", name, data); err != nil {
+		return false
+	}
+	return s.rc.Flush() == nil || true
+}
+
 func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot, mux *muxReplier, log *slog.Logger) {
 	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
+	}
+	stream := wantsHTTPStream(r)
+	replyEarly := func(text string) {
+		if stream {
+			startSSE(w).event("done", httpChatResponse{Reply: text})
+			return
+		}
+		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: text})
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 24<<20)
 	var req httpChatRequest
@@ -161,7 +204,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		rawImages = append([]string{req.Image}, rawImages...)
 	}
 	if len(rawImages) > 6 {
-		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "一次最多发送 6 张图片。"})
+		replyEarly("一次最多发送 6 张图片。")
 		return
 	}
 	var images []string
@@ -171,14 +214,14 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		}
 		image, ok := normalizeIncomingImage(raw)
 		if !ok {
-			writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: "有图片无法识别。请换 JPEG、PNG、GIF 或 WebP。"})
+			replyEarly("有图片无法识别。请换 JPEG、PNG、GIF 或 WebP。")
 			return
 		}
 		images = append(images, image)
 	}
 	files, fileErr := decodeHTTPFiles(req.Files)
 	if fileErr != "" {
-		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: fileErr})
+		replyEarly(fileErr)
 		return
 	}
 	if text == "" && len(images) == 0 && len(files) == 0 {
@@ -196,7 +239,7 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 		}
 	}
 	if utf8.RuneCountInString(text) > maxInputRunes {
-		writeHTTPJSON(w, http.StatusOK, httpChatResponse{Reply: replyTooLong})
+		replyEarly(replyTooLong)
 		return
 	}
 
@@ -217,6 +260,12 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 
 	wait := mux.register(messageID)
 	defer mux.unregister(messageID)
+
+	var pieces *replyStream
+	if stream {
+		pieces = registerWebStream(messageID)
+		defer unregisterWebStream(messageID, pieces)
+	}
 
 	msg := Message{
 		UserID:    userID,
@@ -242,22 +291,68 @@ func handleHTTPChat(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	var reply string
-	select {
-	case reply = <-wait:
-		<-done
-	case <-timer.C:
-		bot.CancelTurn(messageID)
-		log.Warn("本机对话接口等待回复超时", "message_id", messageID)
-		http.Error(w, "timeout", http.StatusGatewayTimeout)
-		return
-	case <-r.Context().Done():
-		bot.CancelTurn(messageID)
-		http.Error(w, "canceled", http.StatusRequestTimeout)
-		return
+	var sse *sseWriter
+	if stream {
+		sse = startSSE(w)
+	}
+	var pieceCh <-chan streamPiece
+	if pieces != nil {
+		pieceCh = pieces.ch
+	}
+	got := false
+	for !got {
+		select {
+		case reply = <-wait:
+			<-done
+			got = true
+		case p := <-pieceCh:
+			if p.reset {
+				sse.event("reset", struct{}{})
+			} else {
+				sse.event("delta", map[string]string{"text": p.text})
+			}
+		case <-timer.C:
+			bot.CancelTurn(messageID)
+			log.Warn("本机对话接口等待回复超时", "message_id", messageID)
+			if stream {
+				sse.event("error", map[string]string{"error": "timeout"})
+				return
+			}
+			http.Error(w, "timeout", http.StatusGatewayTimeout)
+			return
+		case <-r.Context().Done():
+			bot.CancelTurn(messageID)
+			if stream {
+				return
+			}
+			http.Error(w, "canceled", http.StatusRequestTimeout)
+			return
+		}
 	}
 
 	key := memoryKey(userID, sessionID)
 	_, pending := bot.memory.snapshot(key, time.Now())
+	if stream {
+		// 最终回复以这里为准：它经过了去标记、反思和长度处理，可能与已推送的增量不同。
+		for {
+			drained := false
+			select {
+			case p := <-pieceCh:
+				drained = true
+				if p.reset {
+					sse.event("reset", struct{}{})
+				} else {
+					sse.event("delta", map[string]string{"text": p.text})
+				}
+			default:
+			}
+			if !drained {
+				break
+			}
+		}
+		sse.event("done", httpChatResponse{Reply: reply, NeedsConfirm: pending != nil})
+		return
+	}
 	writeHTTPJSON(w, http.StatusOK, httpChatResponse{
 		Reply:        reply,
 		NeedsConfirm: pending != nil,
@@ -414,7 +509,6 @@ func handleHTTPSchedules(w http.ResponseWriter, r *http.Request, cfg Config, bot
 	writeHTTPJSON(w, http.StatusOK, out)
 }
 
-
 // handleHTTPSkills 只读返回当前网页用户保存的技能名称、用途与步骤（只读展示）。
 // 只接受 web:<用户ID> 会话；不触发模型，也不改动技能。
 func handleHTTPSkills(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
@@ -449,6 +543,7 @@ type httpSkillItem struct {
 type httpSkillsResponse struct {
 	Skills []httpSkillItem `json:"skills"`
 }
+
 // handleHTTPOutboundFile 提供网页对话交回文件的下载。需 CLAW_HTTP_TOKEN；按 session_id 校验归属。
 func handleHTTPOutboundFile(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
 	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {

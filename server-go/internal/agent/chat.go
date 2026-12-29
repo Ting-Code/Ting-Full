@@ -109,6 +109,15 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, httpx.Biz("个人助理未配置")
 	}
 	extendWriteDeadline(w, chatWriteTimeout)
+	body, err := s.decodeChat(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.forwardChat(r, body)
+}
+
+// decodeChat 解析并校验网页对话请求，返回发给 claw 的请求体。Chat 与 ChatStream 共用。
+func (s *Service) decodeChat(r *http.Request) ([]byte, error) {
 	var req chatReq
 	if err := httpx.Decode(r, &req); err != nil {
 		return nil, err
@@ -151,16 +160,16 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 
-	body, err := json.Marshal(clawReq{
+	return json.Marshal(clawReq{
 		Text:      text,
 		SessionID: webSession(r),
 		Image:     image,
 		Images:    images,
 		Files:     files,
 	})
-	if err != nil {
-		return nil, err
-	}
+}
+
+func (s *Service) forwardChat(r *http.Request, body []byte) (any, error) {
 	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.base+"/v1/chat", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
@@ -189,6 +198,90 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 	default:
 		return nil, clawStatusErr(resp.StatusCode)
 	}
+}
+
+// ChatStream 以 Server-Sent Events 转发网页对话：claw 推送的回答增量边到边写给浏览器，
+// 最后一条 done 事件带完整回复和是否需要确认。直接写响应体，不包 JSON；调用方须用原生 Handler。
+// 浏览器断开时 r.Context() 取消，转发到 claw 的请求随之取消，claw 会停止这一轮。
+func (s *Service) ChatStream(w http.ResponseWriter, r *http.Request) error {
+	if s == nil || s.base == "" {
+		return httpx.Biz("个人助理未配置")
+	}
+	extendWriteDeadline(w, chatWriteTimeout)
+	body, err := s.decodeChat(r)
+	if err != nil {
+		return err
+	}
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.base+"/v1/chat", bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "text/event-stream")
+	if s.token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+s.token)
+	}
+	resp, err := s.client.Do(httpReq)
+	if err != nil {
+		if r.Context().Err() != nil {
+			return nil
+		}
+		return httpx.Biz("个人助理暂时连不上，请稍后再试")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return clawStatusErr(resp.StatusCode)
+	}
+	if !strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream") {
+		// claw 仍是旧版、不支持流式时，把整段 JSON 回复转成一条 done 事件。
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if err != nil {
+			return httpx.Biz("个人助理响应读取失败")
+		}
+		var out clawResp
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return httpx.Biz("个人助理响应格式异常")
+		}
+		rc := startEventStream(w)
+		writeSSEDone(w, rc, out)
+		return nil
+	}
+	rc := startEventStream(w)
+	buf := make([]byte, 4096)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return nil
+			}
+			_ = rc.Flush()
+		}
+		if rerr != nil {
+			if rerr != io.EOF && r.Context().Err() == nil {
+				data, _ := json.Marshal(map[string]string{"error": "个人助理响应中断，请稍后再试"})
+				_, _ = fmt.Fprintf(w, "event: error\ndata: %s\n\n", data)
+				_ = rc.Flush()
+			}
+			return nil
+		}
+	}
+}
+
+func startEventStream(w http.ResponseWriter) *http.ResponseController {
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream; charset=utf-8")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	rc := http.NewResponseController(w)
+	_ = rc.Flush()
+	return rc
+}
+
+func writeSSEDone(w http.ResponseWriter, rc *http.ResponseController, out clawResp) {
+	data, _ := json.Marshal(out)
+	_, _ = fmt.Fprintf(w, "event: done\ndata: %s\n\n", data)
+	_ = rc.Flush()
 }
 
 // History 读取当前登录用户网页会话的最近对话，以及是否还有等待确认的操作。
@@ -314,7 +407,6 @@ func (s *Service) Schedules(_ http.ResponseWriter, r *http.Request) (any, error)
 	return schedulesResp{Schedules: items, Timezone: tz}, nil
 }
 
-
 type skillItem struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
@@ -373,6 +465,7 @@ func (s *Service) Skills(_ http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	return skillsResp{Skills: items}, nil
 }
+
 // DownloadFile 把 claw 交回的文件流式转发给已登录且有 agent:chat:use 的用户。
 // 直接写响应体，不包 JSON；调用方须用原生 Handler，不要走 httpx.Handle。
 func (s *Service) DownloadFile(w http.ResponseWriter, r *http.Request) error {

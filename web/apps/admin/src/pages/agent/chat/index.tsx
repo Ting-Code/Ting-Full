@@ -69,6 +69,9 @@ export default function AgentChatPage() {
   const docRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
+  // 正在生成的回答：随流式增量逐步变长；null 表示还没有可显示的文字。
+  const [partial, setPartial] = useState<string | null>(null);
+  const partialRef = useRef('');
   const abortRef = useRef<AbortController | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(true);
@@ -227,15 +230,27 @@ export default function AgentChatPage() {
       setFiles([]);
     }
     setSending(true);
+    setPartial(null);
+    partialRef.current = '';
     setPendingConfirm(false);
     const ac = new AbortController();
     abortRef.current = ac;
     try {
-      const res: AgentChatResult = await agentApi.chat(
+      const res: AgentChatResult = await agentApi.chatStream(
         content,
         attached.length > 0 ? attached : undefined,
         attachedFiles.length > 0 ? attachedFiles.map((f) => ({ name: f.name, data: f.data })) : undefined,
         { signal: ac.signal },
+        {
+          onDelta: (piece) => {
+            partialRef.current += piece;
+            setPartial(partialRef.current);
+          },
+          onReset: () => {
+            partialRef.current = '';
+            setPartial(null);
+          },
+        },
       );
       setItems((prev) => [
         ...prev,
@@ -257,8 +272,10 @@ export default function AgentChatPage() {
         .catch(() => undefined);
     } catch (error) {
       if (ac.signal.aborted) {
+        const shown = partialRef.current.trim();
         setItems((prev) => [
           ...prev,
+          ...(shown ? [{ id: `p-${Date.now()}`, role: 'assistant' as const, text: shown }] : []),
           { id: `a-${Date.now()}`, role: 'assistant', text: '已停止生成。' },
         ]);
       } else {
@@ -280,6 +297,8 @@ export default function AgentChatPage() {
         abortRef.current = null;
       }
       setSending(false);
+      setPartial(null);
+      partialRef.current = '';
     }
   }
 
@@ -438,7 +457,14 @@ export default function AgentChatPage() {
               </div>
             );
           })}
-          {sending && (
+          {sending && partial !== null && partial !== '' && (
+            <div className="agent-chat-row is-assistant">
+              <div className="agent-chat-bubble" aria-live="polite">
+                <MarkdownView text={partial} />
+              </div>
+            </div>
+          )}
+          {sending && !(partial !== null && partial !== '') && (
             <div className="agent-chat-row is-assistant">
               <div className="agent-chat-typing" role="status" aria-label="正在回复">
                 <i />

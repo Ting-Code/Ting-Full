@@ -18,6 +18,11 @@ export class ApiError extends Error {
 
 let unauthorizedHandler: (() => void) | undefined;
 
+/** 非 axios 的请求（如流式对话）遇到 401 时调用，与 axios 拦截器行为一致 */
+export function notifyUnauthorized() {
+  unauthorizedHandler?.();
+}
+
 /** 应用启动时注册：任何接口返回 401 都会调用（通常是跳登录页） */
 export function onUnauthorized(handler: () => void) {
   unauthorizedHandler = handler;

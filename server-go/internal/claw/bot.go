@@ -215,6 +215,8 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 
 	tools := b.toolsForModel()
 	withTools := len(tools) > 0
+	// 主循环的模型正文可能就是最终回答；网页流式请求据此逐段显示。内部检查仍用原 ctx。
+	answerCtx := withStreamAnswer(ctx)
 	rounds := b.cfg.ToolMaxRounds
 	if rounds <= 0 {
 		rounds = defaultMaxRounds
@@ -240,7 +242,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 			retried = true
 			b.log.Info("模型把工具调用标记写进了正文且无法解析，重试一次")
 			retry := append(append([]chatMessage(nil), msgs...), chatMessage{Role: "user", Content: retryToolMarkupNote})
-			if t2, err2 := b.model.Complete(ctx, retry, tools); err2 == nil {
+			if t2, err2 := b.model.Complete(answerCtx, retry, tools); err2 == nil {
 				turn = t2
 				if len(turn.ToolCalls) == 0 && leakedToolCallText(turn.Content) {
 					if c2, r2, ok2 := parseLeakedToolCalls(turn.Content); ok2 && withTools {
@@ -264,7 +266,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	extended := false
 	intentChecked := false
 	for round := 0; round < limit; round++ {
-		turn, err := b.model.Complete(ctx, msgs, tools)
+		turn, err := b.model.Complete(answerCtx, msgs, tools)
 		if err != nil {
 			if partial := partialResultReply(msgs); partial != "" {
 				b.log.Info("模型调用失败，改用已有查询结果回复", "err", b.cfg.Redact(err.Error()))
@@ -325,7 +327,7 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 	if !finished {
 		// 延续轮数也用完了：再问一次（仍带 tools），把写进正文的调用解析出来执行。
 		b.log.Info("工具轮次用尽，继续带工具再问一次", "rounds", limit)
-		turn2, err := b.model.Complete(ctx, msgs, tools)
+		turn2, err := b.model.Complete(answerCtx, msgs, tools)
 		if err != nil {
 			if partial := partialResultReply(msgs); partial != "" {
 				b.log.Info("末轮模型调用失败，改用已有查询结果回复", "err", b.cfg.Redact(err.Error()))

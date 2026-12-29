@@ -231,7 +231,7 @@ func (b *Bot) continueAfterConfirmation(ctx context.Context, key string, now tim
 		if ctx.Err() != nil {
 			break
 		}
-		turn, err := b.model.Complete(ctx, msgs, tools)
+		turn, err := b.model.Complete(withStreamAnswer(ctx), msgs, tools)
 		if err != nil {
 			if b.log != nil {
 				b.log.Info("确认后续跑失败", "err", b.cfg.Redact(err.Error()))

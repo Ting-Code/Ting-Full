@@ -266,7 +266,7 @@ function EmailLogin() {
 export default function LoginPage() {
   return (
     <div className="login-page">
-      <Card style={{ width: 400 }}>
+      <Card className="login-card">
         <Typography.Title level={3} style={{ textAlign: 'center', marginTop: 0 }}>
           企业管理后台
         </Typography.Title>

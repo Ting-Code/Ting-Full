@@ -63,3 +63,115 @@ body {
   place-items: center;
   background: var(--app-login-bg);
 }
+
+/* ===== 手机适配 =====
+ * 只按视口宽度适配（媒体查询），不用 User-Agent 判断设备，也不另做一套手机站。
+ * 桌面宽度（>= 768px）保持原样。
+ */
+html,
+body {
+  /* 页面本身不出现横向滚动；宽表格在各自容器里横向滚动 */
+  overflow-x: clip;
+}
+
+.login-card {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+}
+
+/* 后台外壳占满可视高度，页面滚动放在内容区里，手机浏览器地址栏伸缩时也不会把底部顶出去 */
+.admin-layout.ant-layout {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.admin-layout .admin-main.ant-layout {
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.admin-layout > .ant-layout-sider {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.admin-content.ant-layout-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.admin-header.ant-layout-header {
+  flex: none;
+  /* 刘海屏横屏或全面屏顶部留白 */
+  padding-top: env(safe-area-inset-top, 0px);
+  height: calc(64px + env(safe-area-inset-top, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.admin-header-name {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .login-page {
+    padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+    align-items: start;
+    padding-top: max(48px, env(safe-area-inset-top, 0px));
+  }
+  .login-card .ant-card-body {
+    padding: 20px 16px;
+  }
+  /* 验证码图片和「获取验证码」按钮允许缩小，避免把卡片撑宽 */
+  .login-card .ant-form-item img,
+  .login-card button img {
+    max-width: 100%;
+  }
+
+  .admin-header.ant-layout-header {
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+  }
+  .admin-header-toggle.ant-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+  .admin-header .ant-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  /* 手机顶栏只留头像，昵称在下拉菜单里仍可辨认身份 */
+  .admin-header-name {
+    display: none;
+  }
+
+  .admin-content.ant-layout-content {
+    margin: 12px !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .admin-nav-drawer .ant-menu-item,
+  .admin-nav-drawer .ant-menu-submenu-title {
+    height: 44px;
+    line-height: 44px;
+  }
+
+  /* 表格、描述列表在自己的容器内滚动 */
+  .admin-content .ant-table-wrapper,
+  .admin-content .ant-table-content {
+    max-width: 100%;
+  }
+  .admin-content .ant-card {
+    max-width: 100%;
+  }
+  /* 查询条件里写死宽度的输入框，在窄屏上不超过容器 */
+  .admin-content .ant-input-affix-wrapper,
+  .admin-content .ant-select,
+  .admin-content .ant-picker {
+    max-width: 100%;
+  }
+}

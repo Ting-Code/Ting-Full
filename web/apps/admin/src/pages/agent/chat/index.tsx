@@ -339,6 +339,7 @@ export default function AgentChatPage() {
       <Drawer
         title="定时任务"
         placement="right"
+        className="agent-chat-drawer"
         open={scheduleOpen}
         onClose={() => setScheduleOpen(false)}
         extra={
@@ -380,6 +381,7 @@ export default function AgentChatPage() {
       <Drawer
         title="技能"
         placement="right"
+        className="agent-chat-drawer"
         open={skillOpen}
         onClose={() => setSkillOpen(false)}
         extra={

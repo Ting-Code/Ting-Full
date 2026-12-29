@@ -405,3 +405,102 @@
 .agent-md-file:hover {
   opacity: 0.85;
 }
+
+/* ===== 手机适配：按视口宽度，不用 User-Agent ===== */
+.agent-chat {
+  height: calc(100dvh - 64px - env(safe-area-inset-top, 0px));
+  min-height: 0;
+}
+.agent-chat-inner,
+.agent-chat-bubble,
+.agent-md {
+  max-width: 100%;
+  min-width: 0;
+}
+.agent-md-table-wrap,
+.agent-md-pre {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.agent-chat-footer {
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 767px) {
+  .agent-chat {
+    /* 覆盖旧的 420px 最小高度，横屏时也不把输入框顶出屏幕 */
+    min-height: 0;
+  }
+  .agent-chat-header {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .agent-chat-title span {
+    display: none;
+  }
+  .agent-chat-header-actions {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .agent-chat-header-actions .ant-btn {
+    min-height: 40px;
+    padding-inline: 10px;
+  }
+  .agent-chat-list {
+    padding: 14px 12px 8px;
+  }
+  .agent-chat-row.is-user .agent-chat-bubble {
+    max-width: 88%;
+  }
+  /* 表格保持列宽，在消息内部横向滑动，不把汉字挤成一字一行 */
+  .agent-md-table {
+    width: max-content;
+    min-width: 100%;
+  }
+  .agent-md-table th,
+  .agent-md-table td {
+    white-space: nowrap;
+  }
+  .agent-chat-empty {
+    padding: 36px 8px;
+    font-size: 17px;
+  }
+  .agent-chat-footer {
+    padding-top: 6px;
+    padding-left: max(10px, env(safe-area-inset-left, 0px));
+    padding-right: max(10px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .agent-chat-confirm .ant-btn {
+    min-height: 40px;
+    padding-inline: 16px;
+  }
+  .agent-chat-composer {
+    gap: 2px;
+    padding: 4px;
+    border-radius: 24px;
+  }
+  .agent-chat-composer .ant-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    flex: none;
+  }
+  .agent-chat-composer textarea {
+    /* 小于 16px 时 iOS 聚焦会放大页面 */
+    font-size: 16px;
+    min-width: 0;
+  }
+  .agent-chat-pending-item .ant-btn,
+  .agent-chat-pending-file .ant-btn {
+    min-height: 36px;
+  }
+
+  /* 技能、定时任务抽屉在手机上占满宽度，内容不被挤成窄条 */
+  .agent-chat-drawer.ant-drawer-content,
+  .ant-drawer-content-wrapper:has(> .agent-chat-drawer) {
+    width: 100% !important;
+  }
+}

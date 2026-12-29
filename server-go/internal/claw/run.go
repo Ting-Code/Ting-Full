@@ -7,6 +7,7 @@ import (
 
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
+	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
 )
 
@@ -28,6 +29,7 @@ func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 	mux := newMuxReplier(newFeishuReply(cfg))
 	bot := New(ctx, cfg, log, model, mux)
 	bot.startScheduler()
+	bot.resumePendingDigestRewrites()
 
 	var httpWG sync.WaitGroup
 	var httpErr error
@@ -56,7 +58,9 @@ func Start(ctx context.Context, cfg Config, log *slog.Logger) error {
 
 func runSocket(ctx context.Context, cfg Config, bot *Bot) error {
 	// 长连接不校验这两个字符串，官方要求都传空。
-	handler := dispatcher.NewEventDispatcher("", "").OnP2MessageReceiveV1(bot.OnMessage)
+	handler := dispatcher.NewEventDispatcher("", "").
+		OnP2MessageReceiveV1(bot.OnMessage).
+		OnP2MessageReadV1(func(context.Context, *larkim.P2MessageReadV1) error { return nil })
 	client := larkws.NewClient(cfg.FeishuAppID, cfg.FeishuAppSecret,
 		larkws.WithEventHandler(handler),
 		larkws.WithDomain(cfg.Domain),

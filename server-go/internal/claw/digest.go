@@ -100,9 +100,10 @@ func sanitizeDigestText(role, content string) string {
 	if content == "" {
 		return ""
 	}
-	if looksSecret(content) || looksLikePromptInjection(content) {
+	if looksLikePromptInjection(content) {
 		return "（已省略敏感或指令类内容）"
 	}
+	content = redactSecretMentions(content)
 	content = redactDigestPaths(content)
 	return strings.TrimSpace(content)
 }
@@ -168,7 +169,18 @@ func digestSentenceSalient(s string) bool {
 			return true
 		}
 	}
-	for _, k := range []string{"决定", "确定", "就按", "同意", "改成", "采用", "不要", "不能", "必须", "限制", "最多", "禁止", "还没", "待办", "下次", "未完成", "稍后", "目标", "约定"} {
+	// 表格行、标题、较实质的列表项也保留，避免刷新后整张表消失。
+	trim := strings.TrimSpace(s)
+	if strings.Contains(trim, "|") && strings.Count(trim, "|") >= 2 {
+		return true
+	}
+	if strings.HasPrefix(trim, "#") || strings.HasPrefix(trim, "> ") {
+		return true
+	}
+	if (strings.HasPrefix(trim, "- ") || strings.HasPrefix(trim, "* ")) && utf8.RuneCountInString(trim) >= 8 {
+		return true
+	}
+	for _, k := range []string{"决定", "确定", "就按", "同意", "改成", "采用", "不要", "不能", "必须", "限制", "最多", "禁止", "还没", "待办", "下次", "未完成", "稍后", "目标", "约定", "结论", "总计", "合计"} {
 		if strings.Contains(s, k) {
 			return true
 		}
@@ -258,13 +270,24 @@ func absorbDigest(buckets map[string][]string, text string) {
 			structured = true
 			continue
 		}
+		// 模型有时把「决定：内容」写在同一行，不要整行丢进「其他」。
+		if name, rest, ok := digestInlineHeader(line); ok {
+			section = name
+			structured = true
+			line = rest
+			if line == "" {
+				continue
+			}
+		}
 		line = strings.TrimPrefix(line, "- ")
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
-		if looksSecret(line) || looksLikePromptInjection(line) {
+		if looksLikePromptInjection(line) {
 			line = "（已省略敏感或指令类内容）"
+		} else {
+			line = redactSecretMentions(line)
 		}
 		if !structured {
 			addDigestPoint(buckets, classifyDigestPoint(line), line)
@@ -369,30 +392,38 @@ func fitDigestSection(items []string, budget int) []string {
 	if sectionRunes(items) <= budget {
 		return items
 	}
-	// 从两端向中间取，保留较早目标和较新结论。
+	// 预算紧时优先保留较新的要点；若还有空位再尽量保住最早一条。
 	keep := make([]bool, len(items))
-	left, right := 0, len(items)-1
-	takeLeft := true
 	used := 0
-	for left <= right {
-		idx := left
-		if !takeLeft {
-			idx = right
+	for i := len(items) - 1; i >= 0; i-- {
+		cost := utf8.RuneCountInString(items[i]) + 3
+		if used+cost > budget {
+			if used == 0 {
+				keep[i] = true
+				used = budget
+			}
+			continue
 		}
-		cost := utf8.RuneCountInString(items[idx]) + 3
-		if used+cost > budget && used > 0 {
-			break
-		}
-		keep[idx] = true
+		keep[i] = true
 		used += cost
-		if takeLeft {
-			left++
+	}
+	if !keep[0] && len(items) > 1 {
+		cost := utf8.RuneCountInString(items[0]) + 3
+		if used+cost <= budget {
+			keep[0] = true
 		} else {
-			right--
-		}
-		takeLeft = !takeLeft
-		if used >= budget {
-			break
+			// 腾出一条较中段的较新项，优先保住最早目标。
+			for i := 1; i < len(items)-1; i++ {
+				if !keep[i] {
+					continue
+				}
+				freed := utf8.RuneCountInString(items[i]) + 3
+				if used-freed+cost <= budget {
+					keep[i] = false
+					keep[0] = true
+					break
+				}
+			}
 		}
 	}
 	var out []string
@@ -461,11 +492,11 @@ func acceptModelDigest(s string) (string, bool) {
 	}
 	var kept []string
 	for _, line := range strings.Split(s, "\n") {
-		if looksSecret(line) {
+		if looksLikePromptInjection(line) {
 			kept = append(kept, "（已省略敏感或指令类内容）")
 			continue
 		}
-		kept = append(kept, redactDigestPaths(line))
+		kept = append(kept, redactDigestPaths(redactSecretMentions(line)))
 	}
 	s = strings.TrimSpace(strings.Join(kept, "\n"))
 	if s == "" {
@@ -498,6 +529,44 @@ func redactDigestPaths(s string) string {
 
 func isPathWordRune(r rune) bool {
 	return r == '.' || r == '-' || r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+}
+
+// digestInlineHeader 识别「决定：内容」这种栏目名与正文同一行的写法。
+func digestInlineHeader(line string) (name, rest string, ok bool) {
+	for _, sep := range []string{"：", ":"} {
+		i := strings.Index(line, sep)
+		if i <= 0 {
+			continue
+		}
+		head := strings.TrimSpace(line[:i])
+		if n, yes := digestHeader(head); yes {
+			return n, strings.TrimSpace(line[i+len(sep):]), true
+		}
+	}
+	return "", "", false
+}
+
+// redactSecretMentions 去掉疑似密钥取值，保留周围句子，避免整条消息因提到「密码」被丢掉。
+func redactSecretMentions(s string) string {
+	if !looksSecret(s) {
+		return s
+	}
+	out := s
+	patterns := []struct {
+		re   *regexp.Regexp
+		repl string
+	}{
+		{regexp.MustCompile(`(?i)(password|passwd|api[_-]?key|access[_-]?token|secret|密码|密钥)\s*[=:：是为]?\s*[^\s，。；;,！!？?]+`), "$1 [已省略]"},
+		{regexp.MustCompile(`(?i)(token=)[^\s&\"']+`), "$1[已省略]"},
+	}
+	for _, p := range patterns {
+		out = p.re.ReplaceAllString(out, p.repl)
+	}
+	if out == s {
+		// 没命中赋值形式时，只提示含敏感词，仍保留前后文。
+		out = strings.TrimSpace(s) + "（敏感值已省略）"
+	}
+	return out
 }
 
 func digestHasSection(s string) bool {

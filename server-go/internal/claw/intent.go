@@ -46,3 +46,22 @@ func isGreetingOrChitchat(text string) bool {
 	}
 	return false
 }
+
+// simpleDirectRequest 识别极短且目标清楚的单步指令，跳过额外的理解检查模型调用。
+// 「帮我查一下…」这类仍走检查，避免误伤需要澄清的请求。
+func simpleDirectRequest(text string) bool {
+	t := strings.TrimSpace(text)
+	n := utf8.RuneCountInString(t)
+	if n == 0 || n > 12 {
+		return false
+	}
+	if strings.ContainsAny(t, "？?") {
+		return false
+	}
+	for _, k := range []string{"先", "再", "然后", "同时", "并", "帮", "请", "一下", "之后", "接着"} {
+		if strings.Contains(t, k) {
+			return false
+		}
+	}
+	return true
+}

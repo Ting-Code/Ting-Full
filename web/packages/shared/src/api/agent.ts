@@ -13,6 +13,8 @@ export type AgentHistoryMessage = {
 export type AgentHistoryResult = {
   messages: AgentHistoryMessage[];
   needsConfirm: boolean;
+  /** 更早对话的摘要，刷新后可回顾 */
+  digest?: string;
 };
 
 export type AgentScheduleItem = {
@@ -33,8 +35,10 @@ export type AgentSchedulesResult = {
 
 export type AgentSkillItem = {
   name: string;
-  /** 一句用途说明，不含步骤全文 */
+  /** 一句用途说明 */
   summary: string;
+  /** 保存的步骤全文（只读展示） */
+  steps?: string;
 };
 
 export type AgentSkillsResult = {

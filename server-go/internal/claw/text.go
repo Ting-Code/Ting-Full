@@ -3,6 +3,7 @@ package claw
 import (
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 )
 
 // Mention 是飞书文本里 @_user_n 占位对应的显示名。
@@ -140,6 +141,36 @@ func renderPost(p *postBody) (string, int) {
 		}
 	}
 	return strings.TrimSpace(strings.Join(lines, "\n")), n
+}
+
+// outboundReply 发出前限制回复长度：保留开头与结尾，并尽量保住文末的交回文件标记。
+func outboundReply(s string) string {
+	if utf8.RuneCountInString(s) <= maxReplyRunes {
+		return s
+	}
+	body := s
+	tail := ""
+	const marker = "已交回文件："
+	if i := strings.LastIndex(body, marker); i >= 0 {
+		// 文件标记通常在文末，整段保住，避免下载链接被截掉。
+		tail = body[i:]
+		body = strings.TrimRight(body[:i], "\n")
+	}
+	budget := maxReplyRunes - utf8.RuneCountInString(tail)
+	if budget < 200 {
+		budget = 200
+	}
+	if utf8.RuneCountInString(body) <= budget {
+		if tail == "" {
+			return body
+		}
+		return strings.TrimRight(body, "\n") + "\n\n" + tail
+	}
+	out := keepEnds(body, budget)
+	if tail == "" {
+		return out
+	}
+	return strings.TrimRight(out, "\n") + "\n\n" + tail
 }
 
 func truncateRunes(s string, max int) string {

@@ -144,7 +144,8 @@ type toolCallFn struct {
 
 type chatResponse struct {
 	Choices []struct {
-		Message struct {
+		FinishReason string `json:"finish_reason"`
+		Message      struct {
 			Content   json.RawMessage `json:"content"`
 			ToolCalls []toolCall      `json:"tool_calls"`
 		} `json:"message"`
@@ -152,8 +153,9 @@ type chatResponse struct {
 }
 
 type turnResult struct {
-	Content   string
-	ToolCalls []toolCall
+	Content      string
+	ToolCalls    []toolCall
+	FinishReason string
 }
 
 // Complete 发送整段消息列表；tools 非空时附带工具定义。
@@ -173,6 +175,18 @@ func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []to
 		}
 		out, err := m.completeOnce(ctx, messages, tools)
 		if err == nil {
+			// 输出因长度截断且没有工具调用时，再续写一次，避免用户只看到半截。
+			if out.FinishReason == "length" && len(out.ToolCalls) == 0 && strings.TrimSpace(out.Content) != "" {
+				if cont, cerr := m.continueTruncated(ctx, messages, out.Content); cerr == nil && strings.TrimSpace(cont.Content) != "" {
+					out.Content = strings.TrimSpace(out.Content) + cont.Content
+					out.FinishReason = cont.FinishReason
+					if out.FinishReason == "length" {
+						out.Content = strings.TrimSpace(out.Content) + "\n\n（回复较长，可能仍未写完；需要的话可以让我继续。）"
+					}
+				} else if out.FinishReason == "length" {
+					out.Content = strings.TrimSpace(out.Content) + "\n\n（回复较长，可能未写完；需要的话可以让我继续。）"
+				}
+			}
 			return out, nil
 		}
 		last = err
@@ -181,6 +195,17 @@ func (m *Model) Complete(ctx context.Context, messages []chatMessage, tools []to
 		}
 	}
 	return turnResult{}, last
+}
+
+func (m *Model) continueTruncated(ctx context.Context, messages []chatMessage, partial string) (turnResult, error) {
+	if ctx.Err() != nil {
+		return turnResult{}, ctx.Err()
+	}
+	cont := append(append([]chatMessage(nil), messages...),
+		chatMessage{Role: "assistant", Content: partial},
+		chatMessage{Role: "user", Content: "请从刚才被截断的地方继续写完，不要重复已经说过的开头。"},
+	)
+	return m.completeOnce(ctx, cont, nil)
 }
 
 func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools []toolDef) (turnResult, error) {
@@ -233,13 +258,14 @@ func (m *Model) completeOnce(ctx context.Context, messages []chatMessage, tools 
 	if len(parsed.Choices) == 0 {
 		return turnResult{}, nil
 	}
-	msg := parsed.Choices[0].Message
+	choice := parsed.Choices[0]
+	msg := choice.Message
 	text, err := decodeContent(msg.Content)
 	if err != nil {
 		return turnResult{}, err
 	}
 	calls := sanitizeToolCalls(msg.ToolCalls)
-	return turnResult{Content: text, ToolCalls: calls}, nil
+	return turnResult{Content: text, ToolCalls: calls, FinishReason: choice.FinishReason}, nil
 }
 
 // transientModelErr 判断是否值得立刻再试一次。

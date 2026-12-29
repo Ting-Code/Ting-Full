@@ -82,18 +82,27 @@ func TestScheduleStorePersists(t *testing.T) {
 func TestTakeDueAdvancesAndRemoves(t *testing.T) {
 	s, _ := newScheduleStore(t.TempDir())
 	now := time.Now()
-	_, _ = s.add(scheduleJob{UserID: "u", Kind: "once", NextRun: now.Add(-time.Second)})
-	_, _ = s.add(scheduleJob{UserID: "u", Kind: "daily", Hour: 8, NextRun: now.Add(-time.Second)})
+	once, _ := s.add(scheduleJob{UserID: "u", Kind: "once", NextRun: now.Add(-time.Second)})
+	daily, _ := s.add(scheduleJob{UserID: "u", Kind: "daily", Hour: 8, NextRun: now.Add(-time.Second)})
 	_, _ = s.add(scheduleJob{UserID: "u", Kind: "daily", Hour: 8, NextRun: now.Add(time.Hour)})
 	due := s.takeDue(now)
 	if len(due) != 2 {
 		t.Fatalf("due = %d", len(due))
 	}
-	if s.count() != 2 {
-		t.Fatalf("一次性任务应被移除, count=%d", s.count())
+	// 认领后仍保留在存储里，避免执行中途重启丢任务。
+	if s.count() != 3 {
+		t.Fatalf("claim should keep jobs until finish, count=%d", s.count())
 	}
 	if again := s.takeDue(now); len(again) != 0 {
-		t.Fatal("同一任务不应重复触发")
+		t.Fatal("执行中的任务不应重复触发")
+	}
+	s.finishDue(once.ID, now, true)
+	s.finishDue(daily.ID, now, true)
+	if s.count() != 2 {
+		t.Fatalf("一次性任务成功后应移除, count=%d", s.count())
+	}
+	if again := s.takeDue(now); len(again) != 0 {
+		t.Fatal("刚完成的任务不应立刻再触发")
 	}
 }
 

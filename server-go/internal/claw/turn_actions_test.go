@@ -93,22 +93,28 @@ func TestHistoryLongReplyKeepsEnding(t *testing.T) {
 	if len([]rune(final)) <= 1000 {
 		t.Fatalf("fixture too short: %d", len([]rune(final)))
 	}
+	// 写入历史保留原文，方便网页刷新后仍能看到完整回复。
 	got := historyAssistantContent(final, nil, nil)
-	if !strings.Contains(got, "结论：本月合计 1280 元") || !strings.Contains(got, "约定下周一之前把表格发给你") {
-		t.Fatalf("ending lost: %q", got)
-	}
-	if !strings.Contains(got, "先说一下这次检查的背景") {
-		t.Fatalf("opening lost: %q", got)
+	if got != final {
+		t.Fatalf("stored reply should keep original, got %d runes want %d", len([]rune(got)), len([]rune(final)))
 	}
 	if strings.Contains(got, "回复过长，已截断") {
 		t.Fatalf("still prefix-truncated: %q", got)
 	}
-	if len([]rune(got)) >= len([]rune(final)) {
-		t.Fatalf("long reply not distilled: %d vs %d", len([]rune(got)), len([]rune(final)))
+	// 给模型的上下文才蒸馏。
+	model := historyContentForModel(got)
+	if !strings.Contains(model, "结论：本月合计 1280 元") || !strings.Contains(model, "约定下周一之前把表格发给你") {
+		t.Fatalf("model ending lost: %q", model)
+	}
+	if !strings.Contains(model, "先说一下这次检查的背景") {
+		t.Fatalf("model opening lost: %q", model)
+	}
+	if len([]rune(model)) >= len([]rune(final)) {
+		t.Fatalf("model context not distilled: %d vs %d", len([]rune(model)), len([]rune(final)))
 	}
 	for _, h := range []string{"目标：", "决定：", "事实：", "约束：", "未完成："} {
-		if strings.Contains(got, h) {
-			t.Fatalf("internal digest format %q in %q", h, got)
+		if strings.Contains(model, h) {
+			t.Fatalf("internal digest format %q in %q", h, model)
 		}
 	}
 }

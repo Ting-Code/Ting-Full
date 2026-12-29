@@ -261,6 +261,7 @@ type httpHistoryMessage struct {
 type httpHistoryResponse struct {
 	Messages     []httpHistoryMessage `json:"messages"`
 	NeedsConfirm bool                 `json:"needs_confirm"`
+	Digest       string               `json:"digest,omitempty"` // 更早对话的摘要，供刷新后回顾
 }
 
 // webSessionID 判断是否为网页渠道的会话。只允许 web:<用户ID>，不接受飞书会话或其他标识。
@@ -293,8 +294,9 @@ func handleHTTPHistory(w http.ResponseWriter, r *http.Request, cfg Config, bot *
 	if userID == "" {
 		userID = "web:local"
 	}
-	msgs, pending := bot.memory.snapshot(memoryKey(userID, sessionID), time.Now())
-	out := httpHistoryResponse{Messages: []httpHistoryMessage{}, NeedsConfirm: pending != nil}
+	key := memoryKey(userID, sessionID)
+	msgs, pending := bot.memory.snapshot(key, time.Now())
+	out := httpHistoryResponse{Messages: []httpHistoryMessage{}, NeedsConfirm: pending != nil, Digest: bot.memory.sessionDigest(key)}
 	for _, m := range msgs {
 		if (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
 			continue
@@ -402,7 +404,7 @@ func handleHTTPSchedules(w http.ResponseWriter, r *http.Request, cfg Config, bot
 }
 
 
-// handleHTTPSkills 只读返回当前网页用户保存的技能名称与用途（不含步骤全文）。
+// handleHTTPSkills 只读返回当前网页用户保存的技能名称、用途与步骤（只读展示）。
 // 只接受 web:<用户ID> 会话；不触发模型，也不改动技能。
 func handleHTTPSkills(w http.ResponseWriter, r *http.Request, cfg Config, bot *Bot) {
 	if !httpTokenOK(r.Header.Get("Authorization"), cfg.HTTPToken) {
@@ -421,7 +423,7 @@ func handleHTTPSkills(w http.ResponseWriter, r *http.Request, cfg Config, bot *B
 	out := httpSkillsResponse{Skills: []httpSkillItem{}}
 	if bot != nil && bot.skills != nil {
 		for _, sk := range bot.skills.List(userID) {
-			out.Skills = append(out.Skills, httpSkillItem{Name: sk.Name, Summary: sk.Summary})
+			out.Skills = append(out.Skills, httpSkillItem{Name: sk.Name, Summary: sk.Summary, Steps: sk.Steps})
 		}
 	}
 	writeHTTPJSON(w, http.StatusOK, out)
@@ -430,6 +432,7 @@ func handleHTTPSkills(w http.ResponseWriter, r *http.Request, cfg Config, bot *B
 type httpSkillItem struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
+	Steps   string `json:"steps,omitempty"`
 }
 
 type httpSkillsResponse struct {

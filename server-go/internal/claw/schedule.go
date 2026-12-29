@@ -56,6 +56,9 @@ type scheduleJob struct {
 	CreatedAt   time.Time `json:"created_at"`
 	LastRun     time.Time `json:"last_run,omitempty"`
 	Runs        int       `json:"runs,omitempty"`
+	Failures    int       `json:"failures,omitempty"`
+	ClaimedAt   time.Time `json:"claimed_at,omitempty"`
+	Running     bool      `json:"running,omitempty"`
 }
 
 func (j scheduleJob) ownerKey() string { return memoryKey(j.UserID, j.SessionID) }
@@ -127,7 +130,7 @@ func newScheduleStore(dataDir string) (*scheduleStore, error) {
 		return s, nil
 	}
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
-		return s, err
+		return nil, fmt.Errorf("定时任务目录不可用: %w", err)
 	}
 	s.path = filepath.Join(dataDir, "schedules.json")
 	b, err := os.ReadFile(s.path)
@@ -135,11 +138,12 @@ func newScheduleStore(dataDir string) (*scheduleStore, error) {
 		if os.IsNotExist(err) {
 			return s, nil
 		}
-		return s, err
+		return nil, fmt.Errorf("定时任务文件读取失败: %w", err)
 	}
 	var list []*scheduleJob
 	if err := json.Unmarshal(b, &list); err != nil {
-		return s, fmt.Errorf("定时任务文件无法解析: %w", err)
+		// 文件损坏时不要静默改成空内存表，避免下次保存覆盖坏文件。
+		return nil, fmt.Errorf("定时任务文件无法解析（请检查或修复 %s）: %w", s.path, err)
 	}
 	for _, j := range list {
 		if j != nil && j.ID != "" {
@@ -256,36 +260,91 @@ func (s *scheduleStore) cancel(userID, sessionID, ref string) ([]scheduleJob, er
 	return removed, nil
 }
 
-// takeDue 取出到期任务并推进它们的下次执行时间（一次性任务直接移除），先落盘再执行，避免重复触发。
+// takeDue 取出到期任务，先标记为执行中并落盘，成功后再移除/推进；失败可有限次重试。
 func (s *scheduleStore) takeDue(now time.Time) []scheduleJob {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var due []scheduleJob
 	changed := false
+	const maxFailures = 3
+	const claimStale = 30 * time.Minute
 	for id, j := range s.jobs {
+		if j.Running {
+			// 上次执行中途重启：超过认领窗口则允许重试。
+			if !j.ClaimedAt.IsZero() && now.Sub(j.ClaimedAt) < claimStale {
+				continue
+			}
+			j.Running = false
+			j.ClaimedAt = time.Time{}
+			changed = true
+		}
 		if j.NextRun.After(now) {
 			continue
 		}
-		changed = true
 		late := now.Sub(j.NextRun)
 		if j.Kind != "once" && late > scheduleCatchUp {
 			j.NextRun = j.nextAfter(now)
+			changed = true
 			continue
 		}
+		if j.Failures >= maxFailures {
+			// 连续失败太多次：一次性任务丢掉；重复任务推到下一周期并清零失败计数。
+			changed = true
+			if j.Kind == "once" {
+				delete(s.jobs, id)
+				continue
+			}
+			j.Failures = 0
+			j.NextRun = j.nextAfter(now)
+			continue
+		}
+		changed = true
+		j.Running = true
+		j.ClaimedAt = now
 		due = append(due, *j)
-		if j.Kind == "once" {
-			delete(s.jobs, id)
-			continue
-		}
-		j.LastRun = now
-		j.Runs++
-		j.NextRun = j.nextAfter(now)
 	}
 	if changed {
 		_ = s.saveLocked()
 	}
 	sort.Slice(due, func(i, k int) bool { return due[i].NextRun.Before(due[k].NextRun) })
 	return due
+}
+
+// finishDue 在任务执行结束后推进或移除；ok=false 时记失败并安排有限重试。
+func (s *scheduleStore) finishDue(id string, now time.Time, ok bool) {
+	if s == nil || id == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	j := s.jobs[id]
+	if j == nil {
+		return
+	}
+	j.Running = false
+	j.ClaimedAt = time.Time{}
+	if ok {
+		j.Failures = 0
+		j.LastRun = now
+		j.Runs++
+		if j.Kind == "once" {
+			delete(s.jobs, id)
+		} else {
+			j.NextRun = j.nextAfter(now)
+		}
+	} else {
+		j.Failures++
+		// 失败后稍后再试，避免立刻打满。
+		retry := now.Add(2 * time.Minute)
+		if j.Kind != "once" {
+			next := j.nextAfter(now)
+			if retry.After(next) {
+				retry = next
+			}
+		}
+		j.NextRun = retry
+	}
+	_ = s.saveLocked()
 }
 
 // ---------- 时间解析 ----------
@@ -534,9 +593,14 @@ func (b *Bot) runDueSchedules(now time.Time) {
 }
 
 func (b *Bot) runScheduledJob(job scheduleJob) {
+	ok := false
 	defer func() {
 		if r := recover(); r != nil {
 			b.log.Error("定时任务异常", "job", job.ID, "err", r)
+			ok = false
+		}
+		if b.sched != nil {
+			b.sched.finishDue(job.ID, time.Now(), ok)
 		}
 	}()
 	// 与普通对话共用同一个回合锁，避免同时改同一会话。
@@ -585,7 +649,7 @@ func (b *Bot) runScheduledJob(job scheduleJob) {
 		head += title
 	}
 	text := head + "\n" + answer
-	text = truncateRunes(text, maxReplyRunes)
+	text = outboundReply(text)
 	// runTurn 已把「【定时任务】到点执行…」作为用户侧记录写入历史；把最终发出的内容同步进历史，
 	// 这样网页会话看到的记录与实际结果（含需要确认的说明）一致。
 	if failed {
@@ -600,7 +664,8 @@ func (b *Bot) runScheduledJob(job scheduleJob) {
 		b.memory.rewriteLastTurn(job.ownerKey(), label, text)
 	}
 	b.deliverScheduled(job, text)
-	b.log.Info("定时任务结束", "job", job.ID, "elapsed_ms", time.Since(started).Milliseconds(), "blocked", len(scope.blockedList()))
+	ok = !failed
+	b.log.Info("定时任务结束", "job", job.ID, "elapsed_ms", time.Since(started).Milliseconds(), "blocked", len(scope.blockedList()), "ok", ok)
 }
 
 // deliverScheduled 把结果送回创建任务的原对话。

@@ -92,7 +92,7 @@ func looksLikeIntentNoteOnly(text string) bool {
 // checkIntentBeforeTools 在第一步直接调用工具且未体现理解时，给模型一次说明机会。
 // 返回：要执行的调用、是否改为直接用文字回复、文字回复内容。
 func (b *Bot) checkIntentBeforeTools(ctx context.Context, msgs []chatMessage, tools []toolDef, userText string, turn turnResult) (turnResult, bool) {
-	if len(turn.ToolCalls) == 0 || len(tools) == 0 || !needsIntentDigest(userText) || showsIntentDigest(turn.Content) {
+	if len(turn.ToolCalls) == 0 || len(tools) == 0 || !needsIntentDigest(userText) || simpleDirectRequest(userText) || showsIntentDigest(turn.Content) {
 		return turn, false
 	}
 	if !intentCheckTimeOK(ctx) {

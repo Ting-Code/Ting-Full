@@ -132,9 +132,7 @@ func (l *longMemory) Update(openID, action, text string) (string, error) {
 			}
 		}
 		lines = append(lines, "- "+time.Now().Format("2006-01-02")+" "+text)
-		for len(lines) > 1 && utf8.RuneCountInString(strings.Join(lines, "\n")) > maxLongMemoryRunes {
-			lines = lines[1:]
-		}
+		lines = compactLongMemory(lines)
 	case "remove":
 		kept := lines[:0]
 		removed := 0
@@ -163,6 +161,53 @@ func (l *longMemory) Update(openID, action, text string) (string, error) {
 		return "已更新。当前长期记忆为空。", nil
 	}
 	return "已更新。当前长期记忆：\n" + strings.TrimSpace(content), nil
+}
+
+// compactLongMemory 超限时把最早若干条提炼成一条「较早记忆」要点，而不是整条丢掉。
+func compactLongMemory(lines []string) []string {
+	for len(lines) > 1 && utf8.RuneCountInString(strings.Join(lines, "\n")) > maxLongMemoryRunes {
+		// 为「较早记忆」摘要预留空间，再决定丢掉多少旧条。
+		budget := maxLongMemoryRunes - maxLongMemoryNote - 24
+		if budget < 200 {
+			budget = 200
+		}
+		drop := 1
+		for drop < len(lines)-1 {
+			joined := strings.Join(lines[drop:], "\n")
+			if utf8.RuneCountInString(joined) <= budget {
+				break
+			}
+			drop++
+		}
+		if drop >= len(lines) {
+			lines = lines[len(lines)-1:]
+			break
+		}
+		var parts []string
+		for _, ln := range lines[:drop] {
+			n := noteText(ln)
+			if n != "" {
+				parts = append(parts, n)
+			}
+		}
+		summary := strings.Join(parts, "；")
+		if utf8.RuneCountInString(summary) > maxLongMemoryNote {
+			summary = keepEnds(summary, maxLongMemoryNote)
+		}
+		compacted := "- "+time.Now().Format("2006-01-02")+" 较早记忆："+summary
+		lines = append([]string{compacted}, lines[drop:]...)
+		// 若摘要本身仍让总长超限，丢掉最早的压缩条之外的一条。
+		if utf8.RuneCountInString(strings.Join(lines, "\n")) > maxLongMemoryRunes && len(lines) > 1 {
+			lines = append([]string{lines[0]}, lines[2:]...)
+		}
+	}
+	for len(lines) > 1 && utf8.RuneCountInString(strings.Join(lines, "\n")) > maxLongMemoryRunes {
+		lines = lines[1:]
+	}
+	if len(lines) == 1 && utf8.RuneCountInString(lines[0]) > maxLongMemoryRunes {
+		lines[0] = keepEnds(lines[0], maxLongMemoryRunes)
+	}
+	return lines
 }
 
 func splitNotes(s string) []string {

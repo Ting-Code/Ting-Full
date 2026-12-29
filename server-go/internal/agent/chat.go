@@ -83,11 +83,13 @@ type historyMessage struct {
 type historyResp struct {
 	Messages     []historyMessage `json:"messages"`
 	NeedsConfirm bool             `json:"needsConfirm"`
+	Digest       string           `json:"digest,omitempty"`
 }
 
 type clawHistoryResp struct {
 	Messages     []historyMessage `json:"messages"`
 	NeedsConfirm bool             `json:"needs_confirm"`
+	Digest       string           `json:"digest,omitempty"`
 }
 
 // webSession 是当前登录用户在网页渠道的会话标识，与 claw 里的飞书会话分开。
@@ -135,16 +137,16 @@ func (s *Service) Chat(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	c.Check(utf8.RuneCountInString(text) <= 8000, "text", "内容太长，请缩短后再发")
 	c.Check(len(images) <= 6, "images", "一次最多发送 6 张图片")
-	c.Check(len(image) <= 6<<20, "image", "图片太大，请换一张小一点的")
+	c.Check(len(image) <= 12<<20, "image", "图片太大，单张最多 8MB")
 	total := len(image)
 	for _, item := range images {
-		c.Check(len(item) <= 6<<20, "images", "图片太大，请换一张小一点的")
+		c.Check(len(item) <= 12<<20, "images", "图片太大，单张最多 8MB")
 		total += len(item)
 	}
 	for _, f := range files {
 		total += len(f.Data)
 	}
-	c.Check(total <= 22<<20, "images", "这些图片和文件加起来太大，请少选几个或换小一点的")
+	c.Check(total <= 22<<20, "images", "这些图片和文件编码后合计太大（上限约 16MB 原始大小），请少选几个或换小一点的")
 	if err := c.Err(); err != nil {
 		return nil, err
 	}
@@ -227,7 +229,7 @@ func (s *Service) History(_ http.ResponseWriter, r *http.Request) (any, error) {
 			msgs = append(msgs, m)
 		}
 	}
-	return historyResp{Messages: msgs, NeedsConfirm: out.NeedsConfirm}, nil
+	return historyResp{Messages: msgs, NeedsConfirm: out.NeedsConfirm, Digest: out.Digest}, nil
 }
 
 func clawStatusErr(code int) error {
@@ -316,6 +318,7 @@ func (s *Service) Schedules(_ http.ResponseWriter, r *http.Request) (any, error)
 type skillItem struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
+	Steps   string `json:"steps,omitempty"`
 }
 
 type skillsResp struct {
@@ -325,13 +328,14 @@ type skillsResp struct {
 type clawSkillItem struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
+	Steps   string `json:"steps,omitempty"`
 }
 
 type clawSkillsResp struct {
 	Skills []clawSkillItem `json:"skills"`
 }
 
-// Skills 只读返回当前登录用户保存的技能名称与用途（不含步骤）。
+// Skills 只读返回当前登录用户保存的技能名称、用途与步骤。
 // 会话固定为 web:<当前用户ID>；claw 的令牌只在服务器之间使用。
 func (s *Service) Skills(_ http.ResponseWriter, r *http.Request) (any, error) {
 	if s == nil || s.base == "" {
@@ -365,7 +369,7 @@ func (s *Service) Skills(_ http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	items := make([]skillItem, 0, len(out.Skills))
 	for _, it := range out.Skills {
-		items = append(items, skillItem{Name: it.Name, Summary: it.Summary})
+		items = append(items, skillItem{Name: it.Name, Summary: it.Summary, Steps: it.Steps})
 	}
 	return skillsResp{Skills: items}, nil
 }

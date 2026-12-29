@@ -43,6 +43,10 @@ type memoryStore struct {
 	chats  map[string]*chatState
 	dir    string
 	onFold func(key string, gen uint64)
+	log    interface {
+		Warn(msg string, args ...any)
+		Info(msg string, args ...any)
+	}
 }
 
 func newMemoryStore() *memoryStore {
@@ -119,13 +123,23 @@ func (m *memoryStore) saveLocked(key string) {
 	}
 	b, err := json.Marshal(diskChat{Key: key, State: st})
 	if err != nil {
+		if m.log != nil {
+			m.log.Warn("对话历史编码失败", "err", err.Error())
+		}
 		return
 	}
 	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) != nil {
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		if m.log != nil {
+			m.log.Warn("对话历史写入失败", "err", err.Error())
+		}
 		return
 	}
-	_ = os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		if m.log != nil {
+			m.log.Warn("对话历史落盘失败", "err", err.Error())
+		}
+	}
 }
 
 func (m *memoryStore) removeLocked(key string) {
@@ -304,6 +318,25 @@ func mergePendingBatch(items []*pendingAction) *pendingAction {
 }
 
 // digestRewriteJob 返回某一代摘要的后台改写材料。代数已变化时 ok 为 false。
+type digestJob struct {
+	key string
+	gen uint64
+}
+
+// pendingDigestJobs 返回仍有待改写材料的会话，供启动后续跑。
+func (m *memoryStore) pendingDigestJobs() []digestJob {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []digestJob
+	for key, st := range m.chats {
+		if st == nil || strings.TrimSpace(st.DigestSource) == "" {
+			continue
+		}
+		out = append(out, digestJob{key: key, gen: st.DigestGen})
+	}
+	return out
+}
+
 func (m *memoryStore) digestRewriteJob(key string, gen uint64) (source string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

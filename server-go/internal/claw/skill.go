@@ -38,13 +38,14 @@ type skillFile struct {
 
 // skillStore 按用户隔离保存技能。dir 为空时只放内存。
 type skillStore struct {
-	mu  sync.Mutex
-	dir string
-	m   map[string][]skill // userID -> skills
+	mu      sync.Mutex
+	dir     string
+	m       map[string][]skill // userID -> skills
+	corrupt map[string]bool    // 磁盘文件损坏时禁止用空列表覆盖
 }
 
 func newSkillStore(dataDir string) (*skillStore, error) {
-	s := &skillStore{m: make(map[string][]skill)}
+	s := &skillStore{m: make(map[string][]skill), corrupt: make(map[string]bool)}
 	if strings.TrimSpace(dataDir) == "" {
 		return s, nil
 	}
@@ -72,14 +73,20 @@ func (s *skillStore) loadLocked(userID string) []skill {
 	}
 	b, err := os.ReadFile(s.path(userID))
 	if err != nil {
+		if !os.IsNotExist(err) {
+			s.corrupt[userID] = true
+		}
 		s.m[userID] = nil
 		return nil
 	}
 	var f skillFile
 	if json.Unmarshal(b, &f) != nil {
+		// 损坏时记住，避免下次 Save 用空列表覆盖原文件。
+		s.corrupt[userID] = true
 		s.m[userID] = nil
 		return nil
 	}
+	s.corrupt[userID] = false
 	s.m[userID] = f.Skills
 	out := make([]skill, len(f.Skills))
 	copy(out, f.Skills)
@@ -87,9 +94,13 @@ func (s *skillStore) loadLocked(userID string) []skill {
 }
 
 func (s *skillStore) saveLocked(userID string, skills []skill) error {
+	if s.corrupt[userID] && len(skills) == 0 {
+		return fmt.Errorf("技能文件已损坏，拒绝用空列表覆盖；请修复 %s 后再试", s.path(userID))
+	}
 	cp := make([]skill, len(skills))
 	copy(cp, skills)
 	s.m[userID] = cp
+	s.corrupt[userID] = false
 	if s.dir == "" {
 		return nil
 	}

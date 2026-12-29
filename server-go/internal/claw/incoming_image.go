@@ -12,7 +12,7 @@ import (
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 )
 
-const maxIncomingImageBytes = 4 << 20
+const maxIncomingImageBytes = 8 << 20
 
 func imageDataURL(data []byte) (string, bool) {
 	if len(data) == 0 || len(data) > maxIncomingImageBytes {

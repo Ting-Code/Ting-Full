@@ -126,6 +126,13 @@ export default function AgentChatPage() {
           role: m.role === 'user' ? 'user' : 'assistant',
           text: m.content,
         }));
+        if (res.digest && res.digest.trim()) {
+          restored.unshift({
+            id: 'h-digest',
+            role: 'assistant',
+            text: '更早对话摘要：\n' + res.digest.trim(),
+          });
+        }
         setItems((prev) => [...restored, ...prev]);
         if (res.needsConfirm) {
           setPendingConfirm(true);
@@ -189,18 +196,19 @@ export default function AgentChatPage() {
     setFiles((prev) => {
       const next = [...prev, ...loaded];
       if (next.length > maxPendingFiles) {
-        message.error('一次最多发送 3 个文件');
+        message.error('一次最多发送 3 个文件（与图片合计编码后约 16MB）');
         return next.slice(0, maxPendingFiles);
       }
       return next;
     });
   }
 
-  async function send(raw: string, attached = images, attachedFiles = files) {
+  async function send(raw: string, attached = images, attachedFiles = files, opts?: { keepDraft?: boolean }) {
     const content = raw.trim();
     if ((!content && attached.length === 0 && attachedFiles.length === 0) || sending || loadingHistory) {
       return;
     }
+    const keepDraft = !!opts?.keepDraft;
     const userItem: ChatItem = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -209,9 +217,14 @@ export default function AgentChatPage() {
       files: attachedFiles.length > 0 ? attachedFiles.map((f) => f.name) : undefined,
     };
     setItems((prev) => [...prev, userItem]);
-    setText('');
-    setImages([]);
-    setFiles([]);
+    const prevText = text;
+    const prevImages = images;
+    const prevFiles = files;
+    if (!keepDraft) {
+      setText('');
+      setImages([]);
+      setFiles([]);
+    }
     setSending(true);
     setPendingConfirm(false);
     try {
@@ -245,6 +258,12 @@ export default function AgentChatPage() {
         ...prev,
         { id: `a-${Date.now()}`, role: 'assistant', text: `出错了：${msg}` },
       ]);
+      // 发送失败时恢复输入和附件，避免用户重写。
+      if (!keepDraft) {
+        setText(prevText);
+        setImages(prevImages);
+        setFiles(prevFiles);
+      }
     } finally {
       setSending(false);
     }
@@ -337,7 +356,7 @@ export default function AgentChatPage() {
         }
       >
         <div className="agent-chat-muted" style={{ marginBottom: 12 }}>
-          这里列出你已保存的技能（做法）。只显示名称和用途；完整步骤请在对话里让助理读取。要新建或删除，直接在对话里告诉助理。
+          这里列出你已保存的技能（做法）。名称、用途和步骤只读展示；要新建或删除，直接在对话里告诉助理。
         </div>
         {skillError ? (
           <div className="agent-chat-muted">{skillError}</div>
@@ -349,6 +368,11 @@ export default function AgentChatPage() {
               <li key={sk.name} className="agent-schedule-item">
                 <div className="agent-schedule-title">{sk.name}</div>
                 {sk.summary && <div className="agent-schedule-instruction">{sk.summary}</div>}
+                {sk.steps && (
+                  <pre className="agent-schedule-instruction" style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>
+                    {sk.steps}
+                  </pre>
+                )}
               </li>
             ))}
           </ul>
@@ -414,10 +438,10 @@ export default function AgentChatPage() {
         <div className="agent-chat-inner">
           {pendingConfirm && (
             <div className="agent-chat-confirm">
-              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [], [])}>
+              <Button shape="round" type="primary" disabled={sending} onClick={() => send('确认', [], [], { keepDraft: true })}>
                 确认执行
               </Button>
-              <Button shape="round" disabled={sending} onClick={() => send('取消', [], [])}>
+              <Button shape="round" disabled={sending} onClick={() => send('取消', [], [], { keepDraft: true })}>
                 取消
               </Button>
             </div>

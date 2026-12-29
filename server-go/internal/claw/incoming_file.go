@@ -324,13 +324,17 @@ func extractFileText(name string, data []byte) (kind, text, note string) {
 			return "PDF", "", "这个 PDF 无法提取文字（可能已加密或已损坏）。"
 		}
 		if strings.TrimSpace(t) == "" {
-			return "PDF", "", "这个 PDF 里没有可提取的文字（可能是扫描件或图片）。"
+			return "PDF", "", "这个 PDF 里没有可提取的文字（可能是扫描件或纯图片页）。当前服务器没有 OCR，请改发可复制文字的 PDF，或先用其它工具转成文字。"
 		}
-		return "PDF", t, ""
+		note := ""
+		if utf8.RuneCountInString(t) < 80 {
+			note = "提取到的文字很少，可能混有扫描页；当前服务器没有 OCR，扫描页上的字读不出来。"
+		}
+		return "PDF", t, note
 	case bytes.HasPrefix(data, []byte("PK\x03\x04")):
 		return extractZipText(lower, data)
 	case bytes.HasPrefix(data, []byte("\xd0\xcf\x11\xe0")):
-		return "旧版 Office 文件", "", "这是旧版 Office 格式（如 .doc、.xls、.ppt），暂时读不了。可以另存为 .docx、.xlsx 或 PDF 后再发。"
+		return "旧版 Office 文件", "", "这是旧版 Office 格式（如 .doc、.xls、.ppt）。当前服务器没有 LibreOffice/antiword，读不了这种格式；请另存为 .docx、.xlsx 或 PDF 后再发。"
 	case bytes.HasPrefix(data, []byte("\x1f\x8b")):
 		return "gzip 压缩文件", "", "这是 gzip 压缩文件，暂时不直接展开。"
 	}

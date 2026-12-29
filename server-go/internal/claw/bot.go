@@ -98,7 +98,8 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	b.registerDefaultTools(cli)
 	st, err := newScheduleStore(cfg.DataDir)
 	if err != nil {
-		log.Warn("定时任务目录不可写，定时任务只放内存", "err", err.Error())
+		log.Warn("定时任务未能加载，已禁用定时执行以免覆盖坏文件", "err", err.Error())
+		st = nil
 	}
 	b.sched = st
 	b.tools = append(b.tools, newSchedulePlugin(b))
@@ -111,6 +112,7 @@ func NewWithCLI(base context.Context, cfg Config, log *slog.Logger, model comple
 	b.tools = append(b.tools, newDeliverFilePlugin(b))
 	if b.memory != nil {
 		b.memory.onFold = b.scheduleDigestRewrite
+		b.memory.log = log
 	}
 	return b
 }
@@ -181,6 +183,10 @@ func (b *Bot) runTurn(ctx context.Context, key, userText string, now time.Time, 
 		// 空的 assistant 消息没有 content，也没有 tool_calls。模型会因此拒绝整段请求。
 		if h.Role == "assistant" && strings.TrimSpace(h.Content) == "" && len(h.ToolCalls) == 0 {
 			h.Content = replyModelEmpty
+		}
+		// 历史里存的是用户可见原文；喂给模型时再蒸馏长回复，控制上下文体积。
+		if h.Role == "assistant" {
+			h.Content = historyContentForModel(h.Content)
 		}
 		msgs = append(msgs, h)
 	}

@@ -109,16 +109,34 @@ func historyAssistantContent(final string, msgs []chatMessage, reflectNotes []st
 }
 
 // historyReplyForStore 决定助手回复写入短期历史的内容。
+// 网页刷新读的是这份记录，所以保留用户看到的原文；超长时才压到上限。
+// 给模型用的缩短版见 historyContentForModel。
 func historyReplyForStore(final string) string {
-	if utf8.RuneCountInString(final) <= historyReplyKeepRunes {
+	if utf8.RuneCountInString(final) <= maxHistoryReplyRunes {
 		return final
 	}
 	return distillHistoryReply(final)
 }
 
+// historyContentForModel 把短期历史里的助手回复压成给模型的短上下文。
+// 保留末尾「本轮实际做了」备注，只蒸馏正文。
+func historyContentForModel(content string) string {
+	body := content
+	note := ""
+	if i := strings.LastIndex(content, historyActionMarker); i >= 0 {
+		body = content[:i]
+		note = content[i:]
+	}
+	body = strings.TrimRight(body, "\n")
+	if utf8.RuneCountInString(body) <= historyReplyKeepRunes {
+		return content
+	}
+	return distillHistoryReply(body) + note
+}
+
 // distillHistoryReply 把长回复压成仍像回复的关键信息。
 // 按原文顺序保留开头、结尾（含结论）以及带数字、决定、约束、未完成事项的句子，省略处用「……」。
-// 不使用会话摘要的栏目格式，因为网页刷新后会把这份历史展示给用户。
+// 不使用会话摘要的栏目格式；这份结果只给模型上下文，网页展示用原文。
 func distillHistoryReply(content string) string {
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
 	type piece struct {

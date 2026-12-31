@@ -1,0 +1,30 @@
+/* 网页部署列表：标题留在自己的列里，长标题换行，不挤进公开链接列 */
+.doc-mine-table .ant-table-cell {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.doc-mine-table .doc-mine-title.ant-btn {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.doc-mine-table .doc-mine-title.ant-btn > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 公开链接过长时在本列内省略，不盖住相邻列 */
+.doc-mine-table .ant-table-cell-ellipsis,
+.doc-mine-table .ant-table-cell-ellipsis a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

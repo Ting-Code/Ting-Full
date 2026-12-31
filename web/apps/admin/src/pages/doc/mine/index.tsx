@@ -4,6 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { App, Button, Card, Form, Input, Modal, Space, Table, Typography, type TableColumnsType } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import './mine.css';
 import Auth from '../../../auth/Auth';
 import { usePermission } from '../../../auth/useMe';
 import { formatDateTime } from '../../../lib/format';
@@ -48,8 +49,14 @@ export default function DocMinePage() {
     {
       title: '标题',
       dataIndex: 'title',
+      width: 320,
       render: (title, row) => (
-        <Button type="link" style={{ padding: 0 }} onClick={() => navigate(`/doc/edit?id=${row.id}`)}>
+        <Button
+          type="link"
+          className="doc-mine-title"
+          style={{ padding: 0 }}
+          onClick={() => navigate(`/doc/edit?id=${row.id}`)}
+        >
           {title}
         </Button>
       ),
@@ -57,6 +64,7 @@ export default function DocMinePage() {
     {
       title: '公开链接',
       dataIndex: 'publicPath',
+      width: 280,
       ellipsis: true,
       render: (path: string) => (
         <Typography.Link href={publicPageUrl(path)} target="_blank" rel="noreferrer">
@@ -116,6 +124,9 @@ export default function DocMinePage() {
     >
       <Table
         rowKey="id"
+        className="doc-mine-table"
+        tableLayout="fixed"
+        scroll={{ x: 1040 }}
         loading={isFetching}
         columns={columns}
         dataSource={data?.records ?? []}

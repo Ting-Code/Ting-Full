@@ -114,6 +114,27 @@ func Recover(next http.Handler) http.Handler {
 	})
 }
 
+// ExtendBodyDeadline 给 prefix 命中的路径（如保存大页面）更长的读写期限，
+// 避免慢速上传在读完请求体之前被服务器统一的 ReadTimeout 掐断。其他路径不受影响。
+// 期限从延长时算起，同时放宽写期限，保证读完后还能把响应写回去。
+func ExtendBodyDeadline(prefix string, d time.Duration) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, prefix) && r.Body != nil && r.Body != http.NoBody {
+				rc := http.NewResponseController(w)
+				deadline := time.Now().Add(d)
+				if err := rc.SetReadDeadline(deadline); err != nil {
+					slog.DebugContext(r.Context(), "延长读取期限失败", "path", r.URL.Path, "err", err)
+				}
+				if err := rc.SetWriteDeadline(deadline); err != nil {
+					slog.DebugContext(r.Context(), "延长写入期限失败", "path", r.URL.Path, "err", err)
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // LimitBody 限制请求体大小；prefix 命中的路径用更大的上限（如发布 HTML）。
 func LimitBody(def int64, prefix string, large int64) Middleware {
 	return func(next http.Handler) http.Handler {

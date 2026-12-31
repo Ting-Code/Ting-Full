@@ -23,6 +23,10 @@ func Forbidden(msg string) *Error    { return newError(403, 403, "没有访问�
 func NotFound(msg string) *Error     { return newError(404, 404, "资源不存在", msg) }
 func Conflict(msg string) *Error     { return newError(409, 409, "数据已被他人修改，请刷新后重试", msg) }
 func TooMany(msg string) *Error      { return newError(429, 429, "操作太频繁，请稍后再试", msg) }
+
+// Timeout 是读取请求体超时（HTTP 408），与请求格式错误区分开。
+func Timeout(msg string) *Error { return newError(408, 408, "上传超时，请稍后再试", msg) }
+
 func Internal(msg string) *Error     { return newError(500, 500, "服务器开小差了，请稍后再试", msg) }
 
 // Biz 是一般业务失败（HTTP 400，code 1000）。

@@ -71,6 +71,8 @@ func New(ctx context.Context, cfg *config.Config) (*App, error) {
 		httpx.Trace,
 		httpx.RealIP(cfg.TrustedProxyHops),
 		httpx.LimitBody(1<<20, "/api/doc/", 10<<20),
+		// 文档接口允许最大约 10MB 的请求体，慢网络下 30 秒读不完，单独放宽到 3 分钟。
+		httpx.ExtendBodyDeadline("/api/doc/", 3*time.Minute),
 		httpx.AccessLog(2*time.Second),
 		guard.CSRF,
 	)

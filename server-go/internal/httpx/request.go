@@ -3,7 +3,9 @@ package httpx
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +21,25 @@ func Decode(r *http.Request, dst any) error {
 		if errors.As(err, &tooLarge) {
 			return BadRequest("请求体过大")
 		}
+		if IsBodyTimeout(err) {
+			return Timeout("上传超时，请检查网络后重试")
+		}
 		return BadFormat()
 	}
 	return nil
+}
+
+// IsBodyTimeout 判断读取请求体时是否因连接超时（如超过服务器 ReadTimeout）而中断。
+// 这种情况是上传太慢，不是请求内容有错。
+func IsBodyTimeout(err error) bool {
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	return false
 }
 
 func PathID(r *http.Request, name string) (int64, error) {

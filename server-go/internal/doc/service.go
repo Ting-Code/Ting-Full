@@ -26,6 +26,9 @@ const (
 
 var slugClean = regexp.MustCompile(`[^a-z0-9-]+`)
 
+// MaxBodyBytes 是页面正文上限，发布、编辑保存与修改建议一致（2MB）。
+const MaxBodyBytes = 2_000_000
+
 type Service struct {
 	db  *sql.DB
 	ids *store.Snowflake
@@ -147,7 +150,7 @@ func (s *Service) Publish(w http.ResponseWriter, r *http.Request) (any, error) {
 	if httpx.Blank(req.HTML) {
 		return nil, httpx.Invalid("html", "请提供 HTML")
 	}
-	if len(req.HTML) > 2_000_000 {
+	if len(req.HTML) > MaxBodyBytes {
 		return nil, httpx.Invalid("html", "HTML 过大")
 	}
 	p := security.MustUser(r)
@@ -231,7 +234,7 @@ func (s *Service) Update(w http.ResponseWriter, r *http.Request) (any, error) {
 	if utf8.RuneCountInString(req.Title) > 200 {
 		return nil, httpx.Invalid("title", "标题过长")
 	}
-	if len(req.Body) > 1_000_000 {
+	if len(req.Body) > MaxBodyBytes {
 		return nil, httpx.Invalid("body", "正文过长")
 	}
 	if req.Version == nil || *req.Version < 1 {
@@ -270,7 +273,7 @@ func (s *Service) Propose(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err := httpx.Decode(r, &req); err != nil {
 		return nil, err
 	}
-	if len(req.NewBody) > 1_000_000 {
+	if len(req.NewBody) > MaxBodyBytes {
 		return nil, httpx.Invalid("newBody", "正文过长")
 	}
 	if req.BaseVersion == nil || *req.BaseVersion < 1 {
